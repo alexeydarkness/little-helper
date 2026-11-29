@@ -32,6 +32,7 @@ public class ProfileService {
             throw ApiException.conflict("Этот email уже используется");
         }
         validateAvatar(request.avatarBase64());
+        if (request.questionnaire() != null) request.questionnaire().applyTo(user);
         user.updateProfile(username, email, request.fullName().trim(), request.phone(), request.avatarBase64());
         try {
             return UserResponse.from(users.saveAndFlush(user));

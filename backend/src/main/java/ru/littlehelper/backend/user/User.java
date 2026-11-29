@@ -43,6 +43,13 @@ public class User {
 	@Column(name = "avatar_base64", columnDefinition = "text")
 	private String avatarBase64;
 
+	@Column(name = "tutor_subjects", length = 200)
+	private String tutorSubjects;
+	@Column(name = "tutor_experience_years")
+	private Integer tutorExperienceYears;
+	@Column(name = "tutor_lesson_price")
+	private Integer tutorLessonPrice;
+
 	@Enumerated(EnumType.STRING)
 	@JdbcTypeCode(SqlTypes.VARCHAR)
 	@Column(nullable = false, length = 20)
@@ -97,6 +104,16 @@ public class User {
 
 	public String getAvatarBase64() {
 		return avatarBase64;
+	}
+
+	TutorQuestionnaire tutorQuestionnaire() {
+		return tutorSubjects == null ? null : new TutorQuestionnaire(tutorSubjects, tutorExperienceYears, tutorLessonPrice);
+	}
+
+	void updateTutorQuestionnaire(String subjects, Integer experienceYears, Integer lessonPrice) {
+		this.tutorSubjects = subjects;
+		this.tutorExperienceYears = experienceYears;
+		this.tutorLessonPrice = lessonPrice;
 	}
 
 	public void updateProfile(String username, String email, String fullName, String phone, String avatar) {

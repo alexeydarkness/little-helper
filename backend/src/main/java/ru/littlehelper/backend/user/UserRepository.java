@@ -24,10 +24,12 @@ public interface UserRepository extends JpaRepository<User, Long> {
 	List<User> findByRoleOrderByFullNameAsc(Role role);
 
 	@Query("""
-			select new ru.littlehelper.backend.user.UserSearchResult(u.id, u.fullName, u.username, u.role)
+			select new ru.littlehelper.backend.user.UserSearchResult(u.id, u.fullName, u.username, u.role,
+				u.tutorSubjects, u.tutorExperienceYears, u.tutorLessonPrice)
 			from User u
 			where u.role = :role and (locate(lower(:term), lower(u.fullName)) > 0
-				or locate(lower(:term), lower(u.username)) > 0)
+				or locate(lower(:term), lower(u.username)) > 0
+				or locate(lower(:term), lower(u.tutorSubjects)) > 0)
 			order by u.fullName, u.id
 			""")
 	List<UserSearchResult> searchByRoleAndTerm(Role role, String term, Pageable page);

@@ -11,7 +11,8 @@ public record UserResponse(
 		Role role,
 		int balance,
 		Instant createdAt,
-		String avatarBase64
+		String avatarBase64,
+		TutorQuestionnaire questionnaire
 ) {
 
 	public static UserResponse from(User user) {
@@ -24,7 +25,8 @@ public record UserResponse(
 				user.getRole(),
 				user.getBalance(),
 				user.getCreatedAt(),
-				user.getAvatarBase64()
+				user.getAvatarBase64(),
+				user.tutorQuestionnaire()
 		);
 	}
 }

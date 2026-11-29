@@ -1,5 +1,6 @@
 package ru.littlehelper.backend.user;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -12,6 +13,7 @@ public record UpdateProfileRequest(
         @NotBlank @Size(max = 100) String fullName,
         @Pattern(regexp = "^(?=(?:\\D*\\d){10,15}\\D*$)[+0-9()\\s-]+$", message = "Некорректный номер телефона")
         String phone,
-        @Size(max = 400000, message = "Слишком большое фото") String avatarBase64
+        @Size(max = 400000, message = "Слишком большое фото") String avatarBase64,
+        @Valid TutorQuestionnaire questionnaire
 ) {
 }
