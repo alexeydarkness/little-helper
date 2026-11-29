@@ -41,6 +41,7 @@ private val dateFormat = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLa
 
 @Composable
 fun HomeScreen(onLogout: () -> Unit, onProfile: () -> Unit, onSearch: (Boolean) -> Unit, onShop: () -> Unit,
+               onConnections: (Boolean) -> Unit,
                viewModel: HomeViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.sessionExpired) {
@@ -55,7 +56,7 @@ fun HomeScreen(onLogout: () -> Unit, onProfile: () -> Unit, onSearch: (Boolean) 
         onDispose { lifecycle.removeObserver(observer) }
     }
     HomeContent(state, viewModel::selectDate, viewModel::refresh, viewModel::openFreeSlot,
-        viewModel::openLesson, onLogout, onProfile, onSearch, onShop)
+        viewModel::openLesson, onLogout, onProfile, onSearch, onShop, onConnections)
     state.editor?.let { draft ->
         LessonEditor(draft, state.students, state.saving, state.editorError,
             viewModel::changeDraft, viewModel::save, viewModel::delete, viewModel::closeDialog)
@@ -77,6 +78,7 @@ fun HomeContent(
     onProfile: () -> Unit,
     onSearch: (Boolean) -> Unit,
     onShop: () -> Unit,
+    onConnections: (Boolean) -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var calendarOpen by remember { mutableStateOf(false) }
@@ -108,6 +110,12 @@ fun HomeContent(
                                 }, onClick = {
                                     menuOpen = false
                                     onSearch(user.isTutor)
+                                })
+                                DropdownMenuItem(text = {
+                                    Text(if (user.isTutor) "Заявки и мои ученики" else "Заявки и мои репетиторы")
+                                }, onClick = {
+                                    menuOpen = false
+                                    onConnections(user.isTutor)
                                 })
                             }
                             DropdownMenuItem(text = { Text("Обновить") }, onClick = {

@@ -42,6 +42,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import ru.littlehelper.app.data.ConnectionStatus
+import ru.littlehelper.app.data.LearningConnection
 import ru.littlehelper.app.data.UserSearchResult
 import ru.littlehelper.app.ui.theme.GreenTopBar
 import ru.littlehelper.app.ui.theme.LittleHelperTheme
@@ -57,7 +59,7 @@ fun UserSearchScreen(
     LaunchedEffect(state.sessionExpired) {
         if (state.sessionExpired) onSessionExpired()
     }
-    UserSearchContent(isTutor, state, onBack, viewModel::changeQuery, viewModel::search)
+    UserSearchContent(isTutor, state, onBack, viewModel::changeQuery, viewModel::search, viewModel::requestConnection)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,6 +70,7 @@ private fun UserSearchContent(
     onBack: () -> Unit,
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
+    onRequestConnection: (Long) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
     val submit = {
@@ -98,7 +101,7 @@ private fun UserSearchContent(
             OutlinedTextField(
                 value = state.query,
                 onValueChange = onQueryChange,
-                label = { Text("Имя или никнейм") },
+                label = { Text(if (isTutor) "Имя или никнейм" else "Имя, никнейм или предмет") },
                 singleLine = true,
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 trailingIcon = {
@@ -117,17 +120,19 @@ private fun UserSearchContent(
             }
             val results = state.results
             val error = state.error
+            state.connectionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             when {
                 state.loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 error != null -> Text(error, color = MaterialTheme.colorScheme.error)
                 results == null -> Text("Введи не менее двух символов", style = MaterialTheme.typography.bodyMedium)
-                results.isEmpty() -> Text("Никого не нашли. Попробуй другое имя или никнейм.")
+                results.isEmpty() -> Text("Никого не нашли. Попробуй другой запрос.")
                 else -> LazyColumn(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(results, key = { it.id }) { user ->
-                        SearchResultCard(user)
+                        SearchResultCard(user, state.connections[user.id], isTutor,
+                            state.sendingTo == user.id, state.sendingTo == null) { onRequestConnection(user.id) }
                     }
                 }
             }
@@ -136,20 +141,35 @@ private fun UserSearchContent(
 }
 
 @Composable
-private fun SearchResultCard(user: UserSearchResult) {
+private fun SearchResultCard(user: UserSearchResult, connection: LearningConnection?, isTutor: Boolean,
+                             sending: Boolean, enabled: Boolean, onRequest: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
-                Icon(Icons.Default.Person, null, Modifier.size(44.dp).padding(10.dp))
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer) {
+                    Icon(Icons.Default.Person, null, Modifier.size(44.dp).padding(10.dp))
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(user.fullName, style = MaterialTheme.typography.titleMedium)
+                    val role = if (user.role == "TUTOR") "Репетитор" else "Ученик"
+                    Text("@${user.username} · $role", style = MaterialTheme.typography.bodyMedium)
+                }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(user.fullName, style = MaterialTheme.typography.titleMedium)
-                val role = if (user.role == "TUTOR") "Репетитор" else "Ученик"
-                Text("@${user.username} · $role", style = MaterialTheme.typography.bodyMedium)
+            user.questionnaire?.let {
+                Text(it.subjects)
+                Text("Опыт (лет): ${it.experienceYears} · ${it.lessonPrice} ₽ за занятие")
+            }
+            when (connection?.status) {
+                ConnectionStatus.ACCEPTED -> Text(if (isTutor) "Мой ученик" else "Мой репетитор")
+                ConnectionStatus.PENDING -> Text(if (connection.incoming) "Входящая заявка в разделе «Заявки»" else "Заявка отправлена")
+                else -> Button(onClick = onRequest, enabled = enabled) {
+                    Text(when {
+                        sending -> "Отправляем…"
+                        connection?.status == ConnectionStatus.REJECTED -> "Отправить заявку снова"
+                        isTutor -> "Пригласить ученика"
+                        else -> "Отправить заявку"
+                    })
+                }
             }
         }
     }
@@ -165,6 +185,7 @@ private fun SearchPreview() {
             onBack = {},
             onQueryChange = {},
             onSearch = {},
+            onRequestConnection = {},
         )
     }
 }

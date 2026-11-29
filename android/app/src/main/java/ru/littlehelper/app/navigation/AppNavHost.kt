@@ -11,6 +11,7 @@ import androidx.navigation.navArgument
 import ru.littlehelper.app.data.AppRepository
 import ru.littlehelper.app.ui.auth.LoginScreen
 import ru.littlehelper.app.ui.auth.RegisterScreen
+import ru.littlehelper.app.ui.connections.ConnectionsScreen
 import ru.littlehelper.app.ui.home.HomeScreen
 import ru.littlehelper.app.ui.profile.ProfileScreen
 import ru.littlehelper.app.ui.search.UserSearchScreen
@@ -23,6 +24,7 @@ object Routes {
     const val PROFILE = "profile"
     const val SEARCH = "search/{isTutor}"
     const val SHOP = "shop"
+    const val CONNECTIONS = "connections/{isTutor}"
 }
 
 @Composable
@@ -63,6 +65,7 @@ fun AppNavHost() {
                 onLogout = goLogin,
                 onSearch = { isTutor -> navController.navigate("search/$isTutor") },
                 onShop = { navController.navigate(Routes.SHOP) },
+                onConnections = { isTutor -> navController.navigate("connections/$isTutor") },
             )
         }
         composable(Routes.PROFILE) {
@@ -80,6 +83,15 @@ fun AppNavHost() {
         }
         composable(Routes.SHOP) {
             ShopScreen(onBack = { navController.popBackStack() }, onSessionExpired = goLogin)
+        }
+        composable(Routes.CONNECTIONS, arguments = listOf(navArgument("isTutor") { type = NavType.BoolType })) { entry ->
+            val isTutor = entry.arguments?.getBoolean("isTutor") == true
+            ConnectionsScreen(
+                isTutor = isTutor,
+                onBack = { navController.popBackStack() },
+                onFind = { navController.navigate("search/$isTutor") },
+                onSessionExpired = goLogin,
+            )
         }
     }
 }
