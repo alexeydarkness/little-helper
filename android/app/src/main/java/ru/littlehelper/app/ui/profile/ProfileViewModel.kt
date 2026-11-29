@@ -64,6 +64,10 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
             mutableState.update { it.copy(error = "Заполните никнейм, email и имя") }
             return
         }
+        if (draft.questionnaire?.let { !it.isEmpty && !it.isComplete } == true) {
+            mutableState.update { it.copy(error = "Заполните все поля анкеты или оставьте их пустыми") }
+            return
+        }
         mutableState.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
             try {

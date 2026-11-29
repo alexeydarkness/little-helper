@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import ru.littlehelper.app.data.TutorQuestionnaire
 import ru.littlehelper.app.ui.common.Logo
 import ru.littlehelper.app.ui.theme.GreenTopBar
 import java.time.Instant
@@ -101,6 +102,28 @@ fun ProfileScreen(onBack: () -> Unit, onSessionExpired: () -> Unit, viewModel: P
                         ProfileField("Телефон", value.phone, !state.saving, KeyboardType.Phone) {
                             viewModel.change(value.copy(phone = it))
                         }
+                        if (value.role == "TUTOR") {
+                            val questionnaire = value.questionnaire ?: TutorQuestionnaire()
+                            Text("Анкета репетитора", style = MaterialTheme.typography.titleMedium)
+                            Text("Эти данные увидят ученики в поиске.")
+                            ProfileField("Предметы", questionnaire.subjects, !state.saving) {
+                                viewModel.change(value.copy(questionnaire = questionnaire.copy(subjects = it.take(200))))
+                            }
+                            ProfileField("Опыт, лет", questionnaire.experienceYears?.toString().orEmpty(),
+                                !state.saving, KeyboardType.Number) { text ->
+                                val years = text.toIntOrNull()?.takeIf { it >= 0 }
+                                if (text.isEmpty() || years != null) {
+                                    viewModel.change(value.copy(questionnaire = questionnaire.copy(experienceYears = years)))
+                                }
+                            }
+                            ProfileField("Цена за занятие, ₽", questionnaire.lessonPrice?.toString().orEmpty(),
+                                !state.saving, KeyboardType.Number) { text ->
+                                val price = text.toIntOrNull()?.takeIf { it >= 0 }
+                                if (text.isEmpty() || price != null) {
+                                    viewModel.change(value.copy(questionnaire = questionnaire.copy(lessonPrice = price)))
+                                }
+                            }
+                        }
                         if (state.saving) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                         Button(onClick = viewModel::save, enabled = !state.saving, modifier = Modifier.fillMaxWidth()) {
                             Text("Сохранить")
@@ -118,6 +141,17 @@ fun ProfileScreen(onBack: () -> Unit, onSessionExpired: () -> Unit, viewModel: P
                                 .format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
                         }.getOrDefault(value.createdAt)
                         ProfileInfo("Дата регистрации", date)
+                        if (value.role == "TUTOR") {
+                            val questionnaire = value.questionnaire
+                            Text("Анкета репетитора", style = MaterialTheme.typography.titleMedium)
+                            if (questionnaire == null) {
+                                Text("Пока не заполнена")
+                            } else {
+                                ProfileInfo("Предметы", questionnaire.subjects)
+                                ProfileInfo("Опыт (лет)", questionnaire.experienceYears.toString())
+                                ProfileInfo("Цена за занятие", "${questionnaire.lessonPrice} ₽")
+                            }
+                        }
                     }
                 }
                 state.error?.let {

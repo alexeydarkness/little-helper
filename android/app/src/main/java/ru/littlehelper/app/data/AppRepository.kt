@@ -18,9 +18,35 @@ data class AppUser(val id: Long, val fullName: String, val role: String) {
     val isTutor: Boolean get() = role == "TUTOR"
 }
 
-data class Student(val id: Long, val fullName: String, val username: String)
+data class Student(val id: Long, val fullName: String, val username: String, val connected: Boolean = false)
 
-data class UserSearchResult(val id: Long, val fullName: String, val username: String, val role: String)
+data class TutorQuestionnaire(
+    val subjects: String = "",
+    val experienceYears: Int? = null,
+    val lessonPrice: Int? = null,
+) {
+    val isEmpty: Boolean get() = subjects.isBlank() && experienceYears == null && lessonPrice == null
+    val isComplete: Boolean get() = subjects.isNotBlank() && experienceYears != null && lessonPrice != null
+}
+
+data class UserSearchResult(
+    val id: Long,
+    val fullName: String,
+    val username: String,
+    val role: String,
+    val questionnaire: TutorQuestionnaire? = null,
+)
+
+enum class ConnectionStatus { PENDING, ACCEPTED, REJECTED }
+
+data class LearningConnection(
+    val id: Long,
+    val userId: Long,
+    val fullName: String,
+    val username: String,
+    val status: ConnectionStatus,
+    val incoming: Boolean,
+)
 
 enum class ShopItemType { FRAME, BACKGROUND }
 
@@ -37,6 +63,8 @@ data class ShopCatalog(val balance: Int, val items: List<ShopItem>)
 
 data class ShopPurchase(val itemId: String, val balance: Int, val alreadyOwned: Boolean)
 
+data class LessonGrades(val lesson: Int? = null, val homework: Int? = null)
+
 data class Lesson(
     val id: Long,
     val tutorId: Long,
@@ -50,6 +78,7 @@ data class Lesson(
     val homework: String,
     val comment: String,
     val paid: Boolean,
+    val grades: LessonGrades = LessonGrades(),
 ) {
     fun participantName(user: AppUser): String = if (user.isTutor) studentName else tutorName
     fun participantId(user: AppUser): Long = if (user.isTutor) studentId else tutorId
@@ -65,6 +94,7 @@ data class LessonDraft(
     val homework: String = "",
     val comment: String = "",
     val paid: Boolean = false,
+    val grades: LessonGrades = LessonGrades(),
 )
 
 data class UserProfile(
@@ -76,6 +106,7 @@ data class UserProfile(
     val balance: Int,
     val createdAt: String,
     val avatarBase64: String,
+    val questionnaire: TutorQuestionnaire? = null,
 )
 
 class ApiFailure(message: String, val unauthorized: Boolean = false, val status: Int? = null) : Exception(message)
@@ -116,6 +147,11 @@ class AppRepository private constructor(context: Context) {
             .put("email", profile.email.trim()).put("fullName", profile.fullName.trim())
             .put("phone", profile.phone.trim().ifEmpty { null } ?: JSONObject.NULL)
             .put("avatarBase64", profile.avatarBase64)
+        profile.questionnaire?.let { questionnaire ->
+            body.put("questionnaire", JSONObject().put("subjects", questionnaire.subjects.trim())
+                .put("experienceYears", questionnaire.experienceYears ?: JSONObject.NULL)
+                .put("lessonPrice", questionnaire.lessonPrice ?: JSONObject.NULL))
+        }
         return parseProfile(JSONObject(request("PUT", "/users/me", body)))
     }
 
@@ -123,13 +159,19 @@ class AppRepository private constructor(context: Context) {
         value.getString("username"), value.getString("email"), value.getString("fullName"),
         value.optionalText("phone"), value.getString("role"), value.getInt("balance"),
         value.getString("createdAt"), value.optionalText("avatarBase64"),
+        parseQuestionnaire(value),
     )
+
+    private fun parseQuestionnaire(user: JSONObject): TutorQuestionnaire? =
+        user.optJSONObject("questionnaire")?.let {
+            TutorQuestionnaire(it.getString("subjects"), it.getInt("experienceYears"), it.getInt("lessonPrice"))
+        }
 
     suspend fun students(): List<Student> {
         val array = JSONArray(request("GET", "/lessons/students"))
         return List(array.length()) { index ->
             val user = array.getJSONObject(index)
-            Student(user.getLong("id"), user.getString("fullName"), user.getString("username"))
+            Student(user.getLong("id"), user.getString("fullName"), user.getString("username"), user.optBoolean("connected"))
         }
     }
 
@@ -138,9 +180,28 @@ class AppRepository private constructor(context: Context) {
         val results = JSONArray(request("GET", "/users/search?q=$encodedQuery"))
         return List(results.length()) { index ->
             val user = results.getJSONObject(index)
-            UserSearchResult(user.getLong("id"), user.getString("fullName"), user.getString("username"), user.getString("role"))
+            UserSearchResult(user.getLong("id"), user.getString("fullName"), user.getString("username"),
+                user.getString("role"), parseQuestionnaire(user))
         }
     }
+
+    suspend fun connections(): List<LearningConnection> {
+        val array = JSONArray(request("GET", "/connections"))
+        return List(array.length()) { index -> parseConnection(array.getJSONObject(index)) }
+    }
+
+    suspend fun requestConnection(userId: Long): LearningConnection = parseConnection(
+        JSONObject(request("POST", "/connections", JSONObject().put("userId", userId))),
+    )
+
+    suspend fun decideConnection(id: Long, accept: Boolean): LearningConnection = parseConnection(
+        JSONObject(request("PUT", "/connections/$id/decision", JSONObject().put("accept", accept))),
+    )
+
+    private fun parseConnection(value: JSONObject) = LearningConnection(
+        value.getLong("id"), value.getLong("userId"), value.getString("fullName"), value.getString("username"),
+        ConnectionStatus.valueOf(value.getString("status")), value.getBoolean("incoming"),
+    )
 
     suspend fun shopCatalog(): ShopCatalog {
         val response = JSONObject(request("GET", "/shop"))
@@ -167,11 +228,13 @@ class AppRepository private constructor(context: Context) {
         val array = JSONArray(request("GET", "/lessons?date=$date"))
         return List(array.length()) { index ->
             val item = array.getJSONObject(index)
+            val grades = item.optJSONObject("grades")
             Lesson(item.getLong("id"), item.getLong("tutorId"), item.getString("tutorName"),
                 item.getLong("studentId"), item.getString("studentName"), item.getString("subject"),
                 LocalDate.parse(item.getString("date")), LocalTime.parse(item.getString("startTime")),
                 LocalTime.parse(item.getString("endTime")), item.optionalText("homework"),
-                item.optionalText("comment"), item.getBoolean("paid"))
+                item.optionalText("comment"), item.getBoolean("paid"),
+                LessonGrades(grades?.optionalInt("lesson"), grades?.optionalInt("homework")))
         }
     }
 
@@ -180,6 +243,8 @@ class AppRepository private constructor(context: Context) {
             .put("date", draft.date.toString()).put("startTime", draft.startTime.toString())
             .put("endTime", draft.endTime.toString()).put("homework", draft.homework.trim())
             .put("comment", draft.comment.trim()).put("paid", draft.paid)
+            .put("grades", JSONObject().put("lesson", draft.grades.lesson ?: JSONObject.NULL)
+                .put("homework", draft.grades.homework ?: JSONObject.NULL))
         if (draft.id == null) {
             request("POST", "/lessons", body)
         } else {
@@ -228,6 +293,8 @@ class AppRepository private constructor(context: Context) {
 
     private fun JSONObject.optionalText(key: String): String = if (isNull(key)) "" else getString(key)
 
+    private fun JSONObject.optionalInt(key: String): Int? = if (isNull(key)) null else getInt(key)
+
     companion object {
         @Volatile private var instance: AppRepository? = null
 
@@ -236,4 +303,4 @@ class AppRepository private constructor(context: Context) {
         }
     }
 }
- 
+
