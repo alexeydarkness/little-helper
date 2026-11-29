@@ -9,7 +9,7 @@ import javax.imageio.ImageIO;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Base64;
-import java.util.Locale;
+import java.util.Objects;
 
 @Service
 public class ProfileService {
@@ -24,7 +24,10 @@ public class ProfileService {
         User user = users.findByIdForUpdate(userId)
                 .orElseThrow(() -> ApiException.unauthorized("Пользователь не найден"));
         String username = request.username().trim();
-        String email = request.email().trim().toLowerCase(Locale.ROOT);
+        String email = ContactFormat.normalizeEmail(request.email());
+        if (!email.equals(user.getEmail())) email = ContactFormat.validatedEmail(request.email());
+        String phone = Objects.equals(request.phone(), user.getPhone())
+                ? user.getPhone() : ContactFormat.validatedPhone(request.phone());
         if (users.existsByUsernameIgnoreCaseAndIdNot(username, userId)) {
             throw ApiException.conflict("Этот никнейм уже занят");
         }
@@ -33,7 +36,7 @@ public class ProfileService {
         }
         validateAvatar(request.avatarBase64());
         if (request.questionnaire() != null) request.questionnaire().applyTo(user);
-        user.updateProfile(username, email, request.fullName().trim(), request.phone(), request.avatarBase64());
+        user.updateProfile(username, email, request.fullName().trim(), phone, request.avatarBase64());
         try {
             return UserResponse.from(users.saveAndFlush(user));
         } catch (DataIntegrityViolationException error) {
