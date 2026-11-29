@@ -60,6 +60,7 @@ class AuthApiTests {
 				.andExpect(jsonPath("$.token").isNotEmpty())
 				.andExpect(jsonPath("$.user.username").value(name))
 				.andExpect(jsonPath("$.user.role").value("TUTOR"))
+				.andExpect(jsonPath("$.user.phone").value("+79300000000"))
 				.andExpect(jsonPath("$.user.balance").value(0))
 				.andExpect(jsonPath("$.user.password").doesNotExist())
 				.andExpect(jsonPath("$.user.passwordHash").doesNotExist());
@@ -103,11 +104,13 @@ class AuthApiTests {
 
 		register("ab", email, PASSWORD, null, "STUDENT").andExpect(status().isBadRequest());
 		register(name, "not-an-email", PASSWORD, null, "STUDENT").andExpect(status().isBadRequest());
+		register(name, "first..last@example.com", PASSWORD, null, "STUDENT").andExpect(status().isBadRequest());
 		register(name, email, "short1", null, "STUDENT").andExpect(status().isBadRequest());
 		register(name, email, "12345678", null, "STUDENT")
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.message").value(containsString("буквы")));
 		register(name, email, PASSWORD, "12345", "STUDENT").andExpect(status().isBadRequest());
+		register(name, email, PASSWORD, "9+1234567890", "STUDENT").andExpect(status().isBadRequest());
 		register(name, email, PASSWORD, null, "ADMIN")
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.message").isNotEmpty());

@@ -4,12 +4,12 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import ru.littlehelper.backend.common.ApiException;
+import ru.littlehelper.backend.user.ContactFormat;
 import ru.littlehelper.backend.user.User;
 import ru.littlehelper.backend.user.UserRepository;
 import ru.littlehelper.backend.user.UserResponse;
 
 import java.nio.charset.StandardCharsets;
-import java.util.Locale;
 
 @Service
 public class AuthService {
@@ -30,7 +30,8 @@ public class AuthService {
 		if (tooLongForBcrypt(request.password())) {
 			throw ApiException.badRequest("Слишком длинный пароль");
 		}
-		String email = normalizeEmail(request.email());
+		String email = ContactFormat.validatedEmail(request.email());
+		String phone = ContactFormat.validatedPhone(request.phone());
 		String username = request.username().trim();
 
 		if (users.existsByEmail(email)) {
@@ -45,7 +46,7 @@ public class AuthService {
 				email,
 				passwordEncoder.encode(request.password()),
 				request.fullName().trim(),
-				request.phone() == null ? null : request.phone().trim(),
+				phone,
 				request.role()
 		);
 		try {
@@ -61,7 +62,7 @@ public class AuthService {
 		if (tooLongForBcrypt(request.password())) {
 			throw invalid;
 		}
-		User user = users.findByEmail(normalizeEmail(request.email())).orElseThrow(() -> invalid);
+		User user = users.findByEmail(ContactFormat.normalizeEmail(request.email())).orElseThrow(() -> invalid);
 		if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
 			throw invalid;
 		}
@@ -70,10 +71,6 @@ public class AuthService {
 
 	private AuthResponse toResponse(User user) {
 		return new AuthResponse(jwtService.createToken(user), UserResponse.from(user));
-	}
-
-	private static String normalizeEmail(String email) {
-		return email.trim().toLowerCase(Locale.ROOT);
 	}
 
 	private static boolean tooLongForBcrypt(String password) {
