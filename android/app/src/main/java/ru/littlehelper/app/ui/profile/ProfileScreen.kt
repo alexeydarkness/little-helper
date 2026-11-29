@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ru.littlehelper.app.data.TutorQuestionnaire
+import ru.littlehelper.app.ui.auth.AuthValidation
 import ru.littlehelper.app.ui.common.Logo
 import ru.littlehelper.app.ui.theme.GreenTopBar
 import java.time.Instant
@@ -93,13 +94,13 @@ fun ProfileScreen(onBack: () -> Unit, onSessionExpired: () -> Unit, viewModel: P
                         ProfileField("Никнейм", value.username, !state.saving) {
                             viewModel.change(value.copy(username = it))
                         }
-                        ProfileField("Email", value.email, !state.saving, KeyboardType.Email) {
+                        ProfileField("Email", value.email, !state.saving, KeyboardType.Email, AuthValidation.EMAIL_EXAMPLE) {
                             viewModel.change(value.copy(email = it))
                         }
                         ProfileField("Полное имя", value.fullName, !state.saving) {
                             viewModel.change(value.copy(fullName = it))
                         }
-                        ProfileField("Телефон", value.phone, !state.saving, KeyboardType.Phone) {
+                        ProfileField("Телефон", value.phone, !state.saving, KeyboardType.Phone, AuthValidation.PHONE_EXAMPLE) {
                             viewModel.change(value.copy(phone = it))
                         }
                         if (value.role == "TUTOR") {
@@ -165,8 +166,10 @@ fun ProfileScreen(onBack: () -> Unit, onSessionExpired: () -> Unit, viewModel: P
 
 @Composable
 private fun ProfileField(label: String, value: String, enabled: Boolean,
-                         keyboardType: KeyboardType = KeyboardType.Text, onChange: (String) -> Unit) {
+                         keyboardType: KeyboardType = KeyboardType.Text, placeholder: String? = null,
+                         onChange: (String) -> Unit) {
     OutlinedTextField(value = value, onValueChange = onChange, label = { Text(label) }, enabled = enabled,
+        placeholder = placeholder?.let { { Text(it) } },
         singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = keyboardType), modifier = Modifier.fillMaxWidth())
 }
 

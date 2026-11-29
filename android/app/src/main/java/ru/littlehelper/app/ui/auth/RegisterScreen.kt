@@ -86,6 +86,7 @@ fun RegisterContent(
             icon = Icons.Filled.Phone,
             error = state.errors[RegisterField.PHONE],
             keyboardType = KeyboardType.Phone,
+            placeholder = AuthValidation.PHONE_EXAMPLE,
         )
         RolePicker(role = state.role, onRoleChange = onRoleChange)
         AuthTextField(
@@ -95,6 +96,7 @@ fun RegisterContent(
             icon = Icons.Filled.Email,
             error = state.errors[RegisterField.EMAIL],
             keyboardType = KeyboardType.Email,
+            placeholder = AuthValidation.EMAIL_EXAMPLE,
         )
         AuthTextField(
             value = state.password,
