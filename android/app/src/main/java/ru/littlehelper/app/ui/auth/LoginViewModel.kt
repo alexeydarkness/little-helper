@@ -37,7 +37,7 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
         val current = _state.value
         if (current.loading) return
 
-        val emailError = AuthValidation.email(current.email)
+        val emailError = AuthValidation.loginEmail(current.email)
         val passwordError = AuthValidation.loginPassword(current.password)
         if (emailError != null || passwordError != null) {
             _state.update { it.copy(emailError = emailError, passwordError = passwordError) }

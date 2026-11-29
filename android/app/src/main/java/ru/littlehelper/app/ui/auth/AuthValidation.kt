@@ -1,17 +1,39 @@
 package ru.littlehelper.app.ui.auth
 
-/** Проверки полей входа и регистрации. Каждая функция возвращает текст ошибки или null, если всё верно. */
+/** Проверки полей аккаунта. Каждая функция возвращает текст ошибки или null, если всё верно. */
 object AuthValidation {
-    private val emailRegex = Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
+    const val EMAIL_EXAMPLE = "name@example.ru"
+    private const val EMAIL_ATOM = "[A-Za-z0-9!#\$%&'*+/=?^_`{|}~-]+"
+    private val emailLocal = Regex(EMAIL_ATOM + "(?:\\." + EMAIL_ATOM + ")*")
+    private val emailDomain = Regex(
+        "(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+" +
+            "(?:[A-Za-z]{2,63}|[Xx][Nn]--[A-Za-z0-9](?:[A-Za-z0-9-]{0,57}[A-Za-z0-9])?)",
+    )
     private val usernameRegex = Regex("^[A-Za-z0-9_.]{3,30}$")
     private val nonDigits = Regex("\\D")
 
     const val MIN_PASSWORD_LENGTH = 8
 
-    fun email(value: String): String? = when {
-        value.isBlank() -> "Введите email"
-        !emailRegex.matches(value.trim()) -> "Некорректный email"
-        else -> null
+    fun email(value: String): String? {
+        val email = value.trim()
+        val separator = email.indexOf('@')
+        return when {
+            email.isEmpty() -> "Введите email"
+            email.length > 100 -> "Email: максимум 100 символов"
+            separator !in 1..64 ||
+                !emailLocal.matches(email.substring(0, separator)) ||
+                !emailDomain.matches(email.substring(separator + 1)) -> "Введите email в формате $EMAIL_EXAMPLE"
+            else -> null
+        }
+    }
+
+    fun loginEmail(value: String): String? {
+        val email = value.trim()
+        return when {
+            email.isEmpty() -> "Введите email"
+            email.indexOf('@') <= 0 || email.endsWith('@') -> "Введите email в формате $EMAIL_EXAMPLE"
+            else -> null
+        }
     }
 
     /** Для входа достаточно, чтобы пароль был не пустым. */
