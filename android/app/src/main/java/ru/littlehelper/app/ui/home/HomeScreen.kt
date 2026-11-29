@@ -264,6 +264,8 @@ private fun LessonDetails(lesson: Lesson, onDismiss: () -> Unit) {
             Text("Репетитор · ${lesson.tutorName}")
             Text("Домашнее задание", fontWeight = FontWeight.Bold)
             Text(lesson.homework.ifBlank { "Пока не задано" })
+            lesson.grades.homework?.let { Text("Оценка за ДЗ: $it из 5") }
+            lesson.grades.lesson?.let { Text("Оценка за занятие: $it из 5") }
             if (lesson.comment.isNotBlank()) {
                 Text("Комментарий репетитора", fontWeight = FontWeight.Bold)
                 Text(lesson.comment)

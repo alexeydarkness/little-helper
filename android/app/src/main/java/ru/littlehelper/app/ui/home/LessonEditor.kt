@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import ru.littlehelper.app.data.LessonDraft
+import ru.littlehelper.app.data.LessonGrades
 import ru.littlehelper.app.data.Student
 import java.time.Instant
 import java.time.LocalDate
@@ -53,10 +54,18 @@ fun LessonEditor(
                     )
                     ExposedDropdownMenu(expanded = studentMenu, onDismissRequest = { studentMenu = false }) {
                         students.forEach { student ->
-                            DropdownMenuItem(text = { Text("${student.fullName} · @${student.username}") }, onClick = {
-                                onChange(draft.copy(studentId = student.id))
-                                studentMenu = false
-                            })
+                            DropdownMenuItem(
+                                text = {
+                                    val label = "${student.fullName} · @${student.username}"
+                                    Text(if (student.connected) "$label · Мой ученик" else label)
+                                },
+                                onClick = {
+                                    if (draft.studentId != student.id) {
+                                        onChange(draft.copy(studentId = student.id, grades = LessonGrades()))
+                                    }
+                                    studentMenu = false
+                                },
+                            )
                         }
                     }
                 }
@@ -78,6 +87,12 @@ fun LessonEditor(
                     if (it.length <= 2000) onChange(draft.copy(comment = it))
                 }, label = { Text("Комментарий") }, minLines = 2, maxLines = 4,
                     enabled = !saving, modifier = Modifier.fillMaxWidth())
+                GradePicker("Оценка за занятие", draft.grades.lesson, !saving) {
+                    onChange(draft.copy(grades = draft.grades.copy(lesson = it)))
+                }
+                GradePicker("Оценка за ДЗ", draft.grades.homework, !saving) {
+                    onChange(draft.copy(grades = draft.grades.copy(homework = it)))
+                }
                 Row {
                     Checkbox(checked = draft.paid, onCheckedChange = { onChange(draft.copy(paid = it)) }, enabled = !saving)
                     Text("Занятие оплачено", modifier = Modifier.padding(top = 12.dp))
@@ -109,6 +124,35 @@ fun LessonEditor(
             onDelete()
         }) { Text("Удалить") } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Отмена") } })
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GradePicker(label: String, grade: Int?, enabled: Boolean, onChange: (Int?) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { if (enabled) expanded = it }) {
+        OutlinedTextField(
+            value = grade?.toString() ?: "Без оценки",
+            onValueChange = {},
+            readOnly = true,
+            enabled = enabled,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text("Без оценки") }, onClick = {
+                onChange(null)
+                expanded = false
+            })
+            (1..5).forEach { score ->
+                DropdownMenuItem(text = { Text(score.toString()) }, onClick = {
+                    onChange(score)
+                    expanded = false
+                })
+            }
+        }
+    }
 }
 
 @Composable
