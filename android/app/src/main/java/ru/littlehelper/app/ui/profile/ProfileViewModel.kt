@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 import ru.littlehelper.app.data.ApiFailure
 import ru.littlehelper.app.data.AppRepository
 import ru.littlehelper.app.data.UserProfile
+import ru.littlehelper.app.ui.auth.AuthValidation
 import java.io.ByteArrayOutputStream
 
 data class ProfileState(
@@ -59,9 +60,18 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
     fun save() {
         val current = mutableState.value
         val draft = current.draft ?: return
+        val original = current.profile ?: return
         if (current.saving) return
-        if (draft.username.isBlank() || draft.email.isBlank() || draft.fullName.isBlank()) {
-            mutableState.update { it.copy(error = "Заполните никнейм, email и имя") }
+        val emailError = if (draft.email.trim().equals(original.email, ignoreCase = true)) {
+            null
+        } else {
+            AuthValidation.email(draft.email)
+        }
+        val phoneError = if (draft.phone.trim() == original.phone) null else AuthValidation.phone(draft.phone)
+        val error = AuthValidation.username(draft.username) ?: AuthValidation.fullName(draft.fullName)
+            ?: emailError ?: phoneError
+        if (error != null) {
+            mutableState.update { it.copy(error = error) }
             return
         }
         if (draft.questionnaire?.let { !it.isEmpty && !it.isComplete } == true) {
