@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ru.littlehelper.app.data.ApiFailure
 import ru.littlehelper.app.data.AppRepository
 
 data class LoginUiState(
@@ -19,6 +20,8 @@ data class LoginUiState(
     val formError: String? = null,
     val loading: Boolean = false,
     val success: Boolean = false,
+    val verificationRequired: Boolean = false,
+    val verificationSent: Boolean = false,
 )
 
 class LoginViewModel(application: Application) : AndroidViewModel(application) {
@@ -28,10 +31,10 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
     val state: StateFlow<LoginUiState> = _state.asStateFlow()
 
     fun onEmailChange(value: String) =
-        _state.update { it.copy(email = value, emailError = null, formError = null) }
+        _state.update { it.copy(email = value, emailError = null, formError = null, verificationRequired = false) }
 
     fun onPasswordChange(value: String) =
-        _state.update { it.copy(password = value, passwordError = null, formError = null) }
+        _state.update { it.copy(password = value, passwordError = null, formError = null, verificationRequired = false) }
 
     fun submit() {
         val current = _state.value
@@ -52,8 +55,31 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                _state.update { it.copy(loading = false, formError = error.message ?: "Не удалось войти") }
+                _state.update {
+                    it.copy(loading = false, verificationRequired = error is ApiFailure && error.status == 403,
+                        formError = error.message ?: "Не удалось войти")
+                }
             }
         }
+    }
+
+    fun resendVerification() {
+        val current = _state.value
+        if (current.loading || !current.verificationRequired) return
+        _state.update { it.copy(loading = true, formError = null) }
+        viewModelScope.launch {
+            try {
+                repository.resendVerification(current.email, current.password)
+                _state.update { it.copy(loading = false, verificationSent = true, password = "") }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                _state.update { it.copy(loading = false, formError = error.message ?: "Не удалось отправить письмо") }
+            }
+        }
+    }
+
+    fun verificationScreenOpened() = _state.update {
+        it.copy(verificationSent = false, verificationRequired = false, password = "", formError = null)
     }
 }

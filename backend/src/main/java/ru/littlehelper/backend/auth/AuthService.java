@@ -9,7 +9,10 @@ import ru.littlehelper.backend.user.User;
 import ru.littlehelper.backend.user.UserRepository;
 import ru.littlehelper.backend.user.UserResponse;
 
+import org.springframework.transaction.annotation.Transactional;
+
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 
 @Service
 public class AuthService {
@@ -19,13 +22,17 @@ public class AuthService {
 	private final UserRepository users;
 	private final PasswordEncoder passwordEncoder;
 	private final JwtService jwtService;
+	private final EmailVerification verification;
 
-	public AuthService(UserRepository users, PasswordEncoder passwordEncoder, JwtService jwtService) {
+	public AuthService(UserRepository users, PasswordEncoder passwordEncoder, JwtService jwtService,
+			EmailVerification verification) {
 		this.users = users;
 		this.passwordEncoder = passwordEncoder;
 		this.jwtService = jwtService;
+		this.verification = verification;
 	}
 
+	@Transactional
 	public AuthResponse register(RegisterRequest request) {
 		if (tooLongForBcrypt(request.password())) {
 			throw ApiException.badRequest("Слишком длинный пароль");
@@ -49,24 +56,54 @@ public class AuthService {
 				phone,
 				request.role()
 		);
+		String code = verification.enabled() ? verification.issue(user) : null;
 		try {
-			return toResponse(users.saveAndFlush(user));
+			users.saveAndFlush(user);
 		} catch (DataIntegrityViolationException e) {
 			throw ApiException.conflict("Пользователь с такими данными уже существует");
 		}
+		if (code != null) {
+			verification.send(user, code);
+			return new AuthResponse(null, UserResponse.from(user));
+		}
+		return toResponse(user);
 	}
 
 	public AuthResponse login(LoginRequest request) {
+		User user = authenticate(request, false);
+		if (!user.isEmailVerified()) throw ApiException.forbidden("Подтвердите почту, чтобы войти");
+		return toResponse(user);
+	}
+
+	@Transactional
+	public AuthResponse confirmEmail(String code) {
+		ApiException invalid = ApiException.badRequest("Код недействителен или просрочен");
+		User user = users.findByVerificationTokenForUpdate(EmailVerification.hash(code))
+				.orElseThrow(() -> invalid);
+		if (!user.getVerificationExpiresAt().isAfter(Instant.now())) throw invalid;
+		user.verifyEmail();
+		return toResponse(user);
+	}
+
+	@Transactional
+	public void resendVerification(LoginRequest request) {
+		User user = authenticate(request, true);
+		if (user.isEmailVerified()) throw ApiException.conflict("Эта почта уже подтверждена");
+		verification.resend(user);
+	}
+
+	private User authenticate(LoginRequest request, boolean lock) {
 		ApiException invalid = ApiException.unauthorized("Неверный email или пароль");
 
 		if (tooLongForBcrypt(request.password())) {
 			throw invalid;
 		}
-		User user = users.findByEmail(ContactFormat.normalizeEmail(request.email())).orElseThrow(() -> invalid);
+		String email = ContactFormat.normalizeEmail(request.email());
+		User user = (lock ? users.findByEmailForUpdate(email) : users.findByEmail(email)).orElseThrow(() -> invalid);
 		if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
 			throw invalid;
 		}
-		return toResponse(user);
+		return user;
 	}
 
 	private AuthResponse toResponse(User user) {

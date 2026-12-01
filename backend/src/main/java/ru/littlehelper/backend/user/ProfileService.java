@@ -4,6 +4,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.littlehelper.backend.common.ApiException;
+import ru.littlehelper.backend.auth.EmailVerification;
 
 import javax.imageio.ImageIO;
 import java.io.ByteArrayInputStream;
@@ -15,8 +16,11 @@ import java.util.Objects;
 public class ProfileService {
     private final UserRepository users;
 
-    public ProfileService(UserRepository users) {
+    private final EmailVerification verification;
+
+    public ProfileService(UserRepository users, EmailVerification verification) {
         this.users = users;
+        this.verification = verification;
     }
 
     @Transactional
@@ -25,7 +29,8 @@ public class ProfileService {
                 .orElseThrow(() -> ApiException.unauthorized("Пользователь не найден"));
         String username = request.username().trim();
         String email = ContactFormat.normalizeEmail(request.email());
-        if (!email.equals(user.getEmail())) email = ContactFormat.validatedEmail(request.email());
+        boolean emailChanged = !email.equals(user.getEmail());
+        if (emailChanged) email = ContactFormat.validatedEmail(request.email());
         String phone = Objects.equals(request.phone(), user.getPhone())
                 ? user.getPhone() : ContactFormat.validatedPhone(request.phone());
         if (users.existsByUsernameIgnoreCaseAndIdNot(username, userId)) {
@@ -36,12 +41,18 @@ public class ProfileService {
         }
         validateAvatar(request.avatarBase64());
         if (request.questionnaire() != null) request.questionnaire().applyTo(user);
+        if (user.getRole() == Role.STUDENT && request.lookingForTutor() != null) {
+            user.updateTutorSearchPreference(request.lookingForTutor());
+        }
         user.updateProfile(username, email, request.fullName().trim(), phone, request.avatarBase64());
+        String code = emailChanged && verification.enabled() ? verification.issue(user) : null;
         try {
-            return UserResponse.from(users.saveAndFlush(user));
+            users.saveAndFlush(user);
         } catch (DataIntegrityViolationException error) {
             throw ApiException.conflict("Никнейм или email уже используется");
         }
+        if (code != null) verification.send(user, code);
+        return UserResponse.from(user);
     }
 
     private void validateAvatar(String avatar) {

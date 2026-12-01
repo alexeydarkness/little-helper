@@ -24,9 +24,37 @@ public class UserSearchService {
         if (length < 2 || length > 100) {
             throw ApiException.badRequest("Запрос должен содержать от 2 до 100 символов");
         }
-        User user = users.findById(userId)
-                .orElseThrow(() -> ApiException.unauthorized("Пользователь не найден"));
+        User user = requireUser(userId);
         Role targetRole = user.getRole() == Role.TUTOR ? Role.STUDENT : Role.TUTOR;
         return users.searchByRoleAndTerm(targetRole, term, PageRequest.of(0, MAX_RESULTS));
     }
+
+    @Transactional(readOnly = true)
+    public DirectoryPage listStudents(Long userId, int page) {
+        if (requireUser(userId).getRole() != Role.TUTOR) {
+            throw ApiException.forbidden("Список учеников доступен репетиторам");
+        }
+        return directoryPage(Role.STUDENT, page);
+    }
+
+    @Transactional(readOnly = true)
+    public DirectoryPage listDirectory(Long userId, int page) {
+        Role role = requireUser(userId).getRole();
+        return directoryPage(role == Role.TUTOR ? Role.STUDENT : Role.TUTOR, page);
+    }
+
+    private DirectoryPage directoryPage(Role role, int page) {
+        if (page < 0 || page > Integer.MAX_VALUE / MAX_RESULTS) {
+            throw ApiException.badRequest("Недопустимый номер страницы");
+        }
+        var students = users.findDirectory(role, role == Role.STUDENT, PageRequest.of(page, MAX_RESULTS));
+        return new DirectoryPage(students.getContent(), students.hasNext());
+    }
+
+    private User requireUser(Long userId) {
+        return users.findById(userId)
+                .orElseThrow(() -> ApiException.unauthorized("Пользователь не найден"));
+    }
+
+    public record DirectoryPage(List<UserSearchResult> items, boolean hasNext) {}
 }

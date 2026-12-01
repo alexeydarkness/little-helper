@@ -28,6 +28,9 @@ data class ProfileState(
     val editing: Boolean = false,
     val error: String? = null,
     val sessionExpired: Boolean = false,
+    val verificationRequired: Boolean = false,
+    val deletingAccount: Boolean = false,
+    val deletionError: String? = null,
 )
 
 class ProfileViewModel(application: Application) : AndroidViewModel(application) {
@@ -82,11 +85,36 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             try {
                 val profile = repository.updateProfile(draft)
-                mutableState.update { it.copy(profile = profile, draft = profile, editing = false, saving = false) }
+                if (!profile.emailVerified) repository.logout()
+                mutableState.update {
+                    it.copy(profile = profile, draft = profile, editing = false, saving = false,
+                        verificationRequired = !profile.emailVerified)
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 fail(error)
+            }
+        }
+    }
+
+    fun clearDeletionError() = mutableState.update { it.copy(deletionError = null) }
+
+    fun deleteAccount(password: String) {
+        val current = mutableState.value
+        if (password.isBlank() || current.deletingAccount || current.saving) return
+        mutableState.update { it.copy(deletingAccount = true, deletionError = null) }
+        viewModelScope.launch {
+            try {
+                repository.deleteAccount(password)
+                mutableState.update { it.copy(deletingAccount = false, sessionExpired = true) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                mutableState.update {
+                    it.copy(deletingAccount = false, sessionExpired = error is ApiFailure && error.unauthorized,
+                        deletionError = error.message ?: "Не удалось удалить аккаунт")
+                }
             }
         }
     }

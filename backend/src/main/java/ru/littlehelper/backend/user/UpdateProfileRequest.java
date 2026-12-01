@@ -12,6 +12,7 @@ public record UpdateProfileRequest(
         @NotBlank @Size(max = 100) String fullName,
         String phone,
         @Size(max = 400000, message = "Слишком большое фото") String avatarBase64,
-        @Valid TutorQuestionnaire questionnaire
+        @Valid TutorQuestionnaire questionnaire,
+        Boolean lookingForTutor
 ) {
 }

@@ -2,6 +2,7 @@ package ru.littlehelper.app.ui.search
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,10 +58,16 @@ fun UserSearchScreen(
     viewModel: UserSearchViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    LaunchedEffect(viewModel) {
+        viewModel.loadInitialDirectory()
+    }
     LaunchedEffect(state.sessionExpired) {
         if (state.sessionExpired) onSessionExpired()
     }
-    UserSearchContent(isTutor, state, onBack, viewModel::changeQuery, viewModel::search, viewModel::requestConnection)
+    UserSearchContent(
+        isTutor, state, onBack, viewModel::changeQuery, viewModel::search,
+        viewModel::loadMore, viewModel::requestConnection,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,11 +78,14 @@ private fun UserSearchContent(
     onBack: () -> Unit,
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
+    onLoadMore: () -> Unit,
     onRequestConnection: (Long) -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
+    val canSearch = state.canSearch
+    val browsingDirectory = state.query.isBlank()
     val submit = {
-        if (state.canSearch) {
+        if (canSearch) {
             focusManager.clearFocus()
             onSearch()
         }
@@ -94,45 +105,68 @@ private fun UserSearchContent(
             ),
         )
     }) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).imePadding().padding(20.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding).imePadding(),
+            contentPadding = PaddingValues(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = onQueryChange,
-                label = { Text(if (isTutor) "Имя или никнейм" else "Имя, никнейм или предмет") },
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (state.query.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Default.Close, contentDescription = "Очистить запрос")
+            item {
+                OutlinedTextField(
+                    value = state.query,
+                    onValueChange = onQueryChange,
+                    enabled = state.sendingTo == null,
+                    label = { Text(if (isTutor) "Имя или никнейм" else "Имя, никнейм или предмет") },
+                    singleLine = true,
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (state.query.isNotEmpty()) {
+                            IconButton(onClick = { onQueryChange("") }, enabled = state.sendingTo == null) {
+                                Icon(Icons.Default.Close, contentDescription = "Очистить запрос")
+                            }
                         }
-                    }
-                },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { submit() }),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Button(onClick = submit, enabled = state.canSearch, modifier = Modifier.fillMaxWidth()) {
-                Text(if (state.error == null) "Найти" else "Повторить")
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { submit() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
+            item {
+                Button(onClick = submit, enabled = canSearch, modifier = Modifier.fillMaxWidth()) {
+                    val label = when {
+                        state.error != null && state.results == null -> "Повторить"
+                        browsingDirectory -> "Обновить список"
+                        else -> "Найти"
+                    }
+                    Text(label)
+                }
+            }
+            if (browsingDirectory) item {
+                Text(if (isTutor) "Ученики, которые ищут репетитора" else "Репетиторы", style = MaterialTheme.typography.titleMedium)
+            }
+            state.connectionError?.let { error -> item { Text(error, color = MaterialTheme.colorScheme.error) } }
             val results = state.results
-            val error = state.error
-            state.connectionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            when {
-                state.loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                error != null -> Text(error, color = MaterialTheme.colorScheme.error)
-                results == null -> Text("Введи не менее двух символов", style = MaterialTheme.typography.bodyMedium)
-                results.isEmpty() -> Text("Никого не нашли. Попробуй другой запрос.")
-                else -> LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(results, key = { it.id }) { user ->
-                        SearchResultCard(user, state.connections[user.id], isTutor,
-                            state.sendingTo == user.id, state.sendingTo == null) { onRequestConnection(user.id) }
+            if (results.isNullOrEmpty()) {
+                item {
+                    when {
+                        state.loading || browsingDirectory && results == null && state.error == null ->
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        state.error != null -> Text(state.error, color = MaterialTheme.colorScheme.error)
+                        results == null -> Text("Введи не менее двух символов")
+                        browsingDirectory -> Text(if (isTutor) "Пока никто не указал, что ищет репетитора."
+                            else "Пока нет зарегистрированных репетиторов.")
+                        else -> Text("Никого не нашли. Попробуй другой запрос.")
+                    }
+                }
+            } else {
+                items(results, key = { it.id }) { user ->
+                    SearchResultCard(user, state.connections[user.id], isTutor,
+                        state.sendingTo == user.id, state.sendingTo == null && !state.loading) { onRequestConnection(user.id) }
+                }
+                state.error?.let { error -> item { Text(error, color = MaterialTheme.colorScheme.error) } }
+                if (state.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                if (state.nextPage != null) item {
+                    OutlinedButton(onClick = onLoadMore, enabled = canSearch, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (state.error == null) "Показать ещё" else "Повторить загрузку")
                     }
                 }
             }
@@ -185,6 +219,7 @@ private fun SearchPreview() {
             onBack = {},
             onQueryChange = {},
             onSearch = {},
+            onLoadMore = {},
             onRequestConnection = {},
         )
     }

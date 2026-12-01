@@ -107,7 +107,11 @@ data class UserProfile(
     val createdAt: String,
     val avatarBase64: String,
     val questionnaire: TutorQuestionnaire? = null,
+    val lookingForTutor: Boolean? = null,
+    val emailVerified: Boolean = true,
 )
+
+data class UserDirectoryPage(val items: List<UserSearchResult>, val hasNext: Boolean)
 
 class ApiFailure(message: String, val unauthorized: Boolean = false, val status: Int? = null) : Exception(message)
 
@@ -127,12 +131,30 @@ class AppRepository private constructor(context: Context) {
     }
 
     suspend fun register(username: String, fullName: String, phone: String, role: String,
-                         email: String, password: String) {
+                         email: String, password: String): Boolean {
         val body = JSONObject().put("username", username.trim()).put("fullName", fullName.trim())
             .put("phone", phone.trim().ifEmpty { null } ?: JSONObject.NULL).put("role", role)
             .put("email", email.trim()).put("password", password)
         val response = JSONObject(request("POST", "/auth/register", body, authenticated = false))
+        if (response.isNull("token")) return false
         session.edit { putString("token", response.getString("token")) }
+        return true
+    }
+
+    suspend fun verifyEmail(code: String) {
+        val response = JSONObject(request("POST", "/auth/verify-email",
+            JSONObject().put("code", code.trim()), authenticated = false))
+        session.edit { putString("token", response.getString("token")) }
+    }
+
+    suspend fun resendVerification(email: String, password: String) {
+        request("POST", "/auth/resend-verification", JSONObject().put("email", email.trim())
+            .put("password", password), authenticated = false)
+    }
+
+    suspend fun deleteAccount(password: String) {
+        request("DELETE", "/users/me", JSONObject().put("password", password))
+        logout()
     }
 
     suspend fun currentUser(): AppUser {
@@ -152,6 +174,7 @@ class AppRepository private constructor(context: Context) {
                 .put("experienceYears", questionnaire.experienceYears ?: JSONObject.NULL)
                 .put("lessonPrice", questionnaire.lessonPrice ?: JSONObject.NULL))
         }
+        profile.lookingForTutor?.let { body.put("lookingForTutor", it) }
         return parseProfile(JSONObject(request("PUT", "/users/me", body)))
     }
 
@@ -160,6 +183,8 @@ class AppRepository private constructor(context: Context) {
         value.optionalText("phone"), value.getString("role"), value.getInt("balance"),
         value.getString("createdAt"), value.optionalText("avatarBase64"),
         parseQuestionnaire(value),
+        if (value.isNull("lookingForTutor")) null else value.getBoolean("lookingForTutor"),
+        value.optBoolean("emailVerified", true),
     )
 
     private fun parseQuestionnaire(user: JSONObject): TutorQuestionnaire? =
@@ -177,13 +202,20 @@ class AppRepository private constructor(context: Context) {
 
     suspend fun searchUsers(query: String): List<UserSearchResult> {
         val encodedQuery = URLEncoder.encode(query, Charsets.UTF_8.name())
-        val results = JSONArray(request("GET", "/users/search?q=$encodedQuery"))
-        return List(results.length()) { index ->
+        return parseSearchResults(JSONArray(request("GET", "/users/search?q=$encodedQuery")))
+    }
+
+    suspend fun userDirectory(page: Int): UserDirectoryPage {
+        val result = JSONObject(request("GET", "/users/directory?page=$page"))
+        return UserDirectoryPage(parseSearchResults(result.getJSONArray("items")), result.getBoolean("hasNext"))
+    }
+
+    private fun parseSearchResults(results: JSONArray): List<UserSearchResult> =
+        List(results.length()) { index ->
             val user = results.getJSONObject(index)
             UserSearchResult(user.getLong("id"), user.getString("fullName"), user.getString("username"),
                 user.getString("role"), parseQuestionnaire(user))
         }
-    }
 
     suspend fun connections(): List<LearningConnection> {
         val array = JSONArray(request("GET", "/connections"))

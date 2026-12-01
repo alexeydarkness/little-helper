@@ -1,6 +1,8 @@
 package ru.littlehelper.backend.auth;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -23,6 +25,20 @@ public class AuthController {
 	public AuthResponse register(@Valid @RequestBody RegisterRequest request) {
 		return authService.register(request);
 	}
+
+	@PostMapping("/verify-email")
+	public AuthResponse verifyEmail(@Valid @RequestBody VerificationRequest request) {
+		return authService.confirmEmail(request.code());
+	}
+
+	@PostMapping("/resend-verification")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void resendVerification(@Valid @RequestBody LoginRequest request) {
+		authService.resendVerification(request);
+	}
+
+	public record VerificationRequest(@NotBlank @Pattern(regexp = "^[A-Za-z0-9_-]{43}$",
+			message = "Вставьте код подтверждения из письма") String code) {}
 
 	@PostMapping("/login")
 	public AuthResponse login(@Valid @RequestBody LoginRequest request) {

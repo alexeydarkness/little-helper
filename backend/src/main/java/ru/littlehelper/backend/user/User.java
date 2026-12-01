@@ -50,6 +50,18 @@ public class User {
 	@Column(name = "tutor_lesson_price")
 	private Integer tutorLessonPrice;
 
+	@Column(name = "email_verified", nullable = false)
+	private boolean emailVerified = true;
+
+	@Column(name = "verification_token_hash", length = 64, unique = true)
+	private String verificationTokenHash;
+
+	@Column(name = "verification_expires_at")
+	private Instant verificationExpiresAt;
+
+	@Column(name = "looking_for_tutor", nullable = false)
+	private boolean lookingForTutor;
+
 	@Enumerated(EnumType.STRING)
 	@JdbcTypeCode(SqlTypes.VARCHAR)
 	@Column(nullable = false, length = 20)
@@ -100,6 +112,34 @@ public class User {
 
 	public Role getRole() {
 		return role;
+	}
+
+	public boolean isEmailVerified() {
+		return emailVerified;
+	}
+
+	public Instant getVerificationExpiresAt() {
+		return verificationExpiresAt;
+	}
+
+	public void requireEmailVerification(String tokenHash, Instant expiresAt) {
+		emailVerified = false;
+		verificationTokenHash = tokenHash;
+		verificationExpiresAt = expiresAt;
+	}
+
+	public void verifyEmail() {
+		emailVerified = true;
+		verificationTokenHash = null;
+		verificationExpiresAt = null;
+	}
+
+	public boolean isLookingForTutor() {
+		return lookingForTutor;
+	}
+
+	void updateTutorSearchPreference(boolean lookingForTutor) {
+		this.lookingForTutor = lookingForTutor;
 	}
 
 	public String getAvatarBase64() {

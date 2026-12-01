@@ -37,7 +37,7 @@ public class LessonService {
     public List<Participant> students(Long userId) {
         requireTutor(user(userId));
         Set<Long> ownStudents = Set.copyOf(connections.acceptedStudentIds(userId));
-        return users.findByRoleOrderByFullNameAsc(Role.STUDENT).stream()
+        return users.findByRoleAndEmailVerifiedTrueOrderByFullNameAsc(Role.STUDENT).stream()
                 .map(u -> new Participant(u.getId(), u.getFullName(), u.getUsername(), ownStudents.contains(u.getId())))
                 .sorted(Comparator.comparing(Participant::connected).reversed()).toList();
     }
@@ -70,7 +70,7 @@ public class LessonService {
         }
         User student = users.findByIdForUpdate(request.studentId())
                 .orElseThrow(() -> ApiException.badRequest("Ученик не найден"));
-        if (student.getRole() != Role.STUDENT) {
+        if (student.getRole() != Role.STUDENT || !student.isEmailVerified()) {
             throw ApiException.badRequest("Выберите пользователя с ролью ученика");
         }
         if (lessons.overlaps(tutor.getId(), student.getId(), request.date(),

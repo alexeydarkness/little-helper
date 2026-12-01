@@ -5,5 +5,7 @@ spring:
     password: ""
 
 app:
+  email-verification:
+    enabled: ${EMAIL_VERIFICATION_ENABLED:false}
   jwt:
     secret: dev-only-secret-do-not-use-on-server-0123456789

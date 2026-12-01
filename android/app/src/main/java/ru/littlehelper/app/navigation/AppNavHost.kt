@@ -11,6 +11,7 @@ import androidx.navigation.navArgument
 import ru.littlehelper.app.data.AppRepository
 import ru.littlehelper.app.ui.auth.LoginScreen
 import ru.littlehelper.app.ui.auth.RegisterScreen
+import ru.littlehelper.app.ui.auth.VerifyEmailScreen
 import ru.littlehelper.app.ui.connections.ConnectionsScreen
 import ru.littlehelper.app.ui.home.HomeScreen
 import ru.littlehelper.app.ui.profile.ProfileScreen
@@ -18,6 +19,8 @@ import ru.littlehelper.app.ui.search.UserSearchScreen
 import ru.littlehelper.app.ui.shop.ShopScreen
 
 object Routes {
+    const val ROOT = "little-helper"
+    const val VERIFY_EMAIL = "verify-email"
     const val LOGIN = "login"
     const val REGISTER = "register"
     const val HOME = "home"
@@ -36,28 +39,39 @@ fun AppNavHost() {
 
     val goHome = {
         navController.navigate(Routes.HOME) {
-            popUpTo(Routes.LOGIN) { inclusive = true }
+            popUpTo(Routes.ROOT)
+            launchSingleTop = true
         }
     }
     val goLogin = {
         repository.logout()
         navController.navigate(Routes.LOGIN) {
-            popUpTo(Routes.HOME) { inclusive = true }
+            popUpTo(Routes.ROOT)
+            launchSingleTop = true
         }
     }
 
-    NavHost(navController = navController, startDestination = startDestination) {
+    NavHost(navController = navController, startDestination = startDestination, route = Routes.ROOT) {
         composable(Routes.LOGIN) {
             LoginScreen(
                 onLoggedIn = goHome,
                 onRegisterClick = { navController.navigate(Routes.REGISTER) },
+                onVerifyEmail = { navController.navigate(Routes.VERIFY_EMAIL) },
             )
         }
         composable(Routes.REGISTER) {
             RegisterScreen(
                 onRegistered = goHome,
+                onVerificationRequired = {
+                    navController.navigate(Routes.VERIFY_EMAIL) {
+                        popUpTo(Routes.REGISTER) { inclusive = true }
+                    }
+                },
                 onLoginClick = { navController.popBackStack() },
             )
+        }
+        composable(Routes.VERIFY_EMAIL) {
+            VerifyEmailScreen(onVerified = goHome, onBack = goLogin)
         }
         composable(Routes.HOME) {
             HomeScreen(
@@ -72,6 +86,10 @@ fun AppNavHost() {
             ProfileScreen(
                 onBack = { navController.popBackStack() },
                 onSessionExpired = goLogin,
+                onVerifyNewEmail = {
+                    goLogin()
+                    navController.navigate(Routes.VERIFY_EMAIL)
+                },
             )
         }
         composable(Routes.SEARCH, arguments = listOf(navArgument("isTutor") { type = NavType.BoolType })) { entry ->

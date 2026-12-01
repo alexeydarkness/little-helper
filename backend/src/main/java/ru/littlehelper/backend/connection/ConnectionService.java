@@ -44,7 +44,10 @@ public class ConnectionService {
         User tutor = viewerIsTutor ? viewer : target;
         User student = viewerIsTutor ? target : viewer;
         // Serialize the first request for the pair, when there is no connection row to lock yet.
-        users.findByIdForUpdate(tutor.getId());
+        users.findByIdForUpdate(tutor.getId()).filter(User::isEmailVerified)
+                .orElseThrow(() -> ApiException.notFound("Репетитор недоступен"));
+        users.findByIdForUpdate(student.getId()).filter(User::isEmailVerified)
+                .orElseThrow(() -> ApiException.notFound("Ученик недоступен"));
         LearningConnection connection = connections.findByTutor_IdAndStudent_Id(tutor.getId(), student.getId())
                 .orElseGet(() -> connections.save(new LearningConnection(tutor, student, viewerIsTutor)));
         if (connection.status() == Status.REJECTED) connection.request(viewerIsTutor);

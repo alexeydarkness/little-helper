@@ -21,7 +21,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,25 +39,34 @@ import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ProfileScreen(onBack: () -> Unit, onSessionExpired: () -> Unit, viewModel: ProfileViewModel = viewModel()) {
+fun ProfileScreen(
+    onBack: () -> Unit,
+    onSessionExpired: () -> Unit,
+    onVerifyNewEmail: () -> Unit,
+    viewModel: ProfileViewModel = viewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var confirmDeletion by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let(viewModel::photo)
     }
     LaunchedEffect(state.sessionExpired) {
         if (state.sessionExpired) onSessionExpired()
     }
-    BackHandler(enabled = state.editing || state.saving) {
-        if (!state.saving) viewModel.cancel()
+    LaunchedEffect(state.verificationRequired) {
+        if (state.verificationRequired) onVerifyNewEmail()
+    }
+    BackHandler(enabled = state.editing || state.saving || state.deletingAccount) {
+        if (!state.saving && !state.deletingAccount) viewModel.cancel()
     }
     Scaffold(topBar = {
         TopAppBar(title = { Text(if (state.editing) "Редактировать профиль" else "Профиль") },
             navigationIcon = {
-                IconButton(onClick = { if (state.editing) viewModel.cancel() else onBack() }, enabled = !state.saving) {
+                IconButton(onClick = { if (state.editing) viewModel.cancel() else onBack() }, enabled = !state.saving && !state.deletingAccount) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
                 }
             }, actions = {
-                if (state.profile != null && !state.editing) IconButton(onClick = viewModel::edit) {
+                if (state.profile != null && !state.editing) IconButton(onClick = viewModel::edit, enabled = !state.deletingAccount) {
                     Icon(Icons.Default.Edit, contentDescription = "Редактировать профиль")
                 }
             }, colors = TopAppBarDefaults.topAppBarColors(containerColor = GreenTopBar,
@@ -103,6 +115,22 @@ fun ProfileScreen(onBack: () -> Unit, onSessionExpired: () -> Unit, viewModel: P
                         ProfileField("Телефон", value.phone, !state.saving, KeyboardType.Phone, AuthValidation.PHONE_EXAMPLE) {
                             viewModel.change(value.copy(phone = it))
                         }
+                        if (value.role == "STUDENT") value.lookingForTutor?.let { looking ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Ищу репетитора")
+                                    Text("Показывать мой профиль в списке для репетиторов",
+                                        style = MaterialTheme.typography.bodySmall)
+                                }
+                                Switch(
+                                    checked = looking,
+                                    onCheckedChange = { viewModel.change(value.copy(lookingForTutor = it)) },
+                                    enabled = !state.saving,
+                                    modifier = Modifier.semantics { contentDescription = "Ищу репетитора" },
+                                )
+                            }
+                        }
                         if (value.role == "TUTOR") {
                             val questionnaire = value.questionnaire ?: TutorQuestionnaire()
                             Text("Анкета репетитора", style = MaterialTheme.typography.titleMedium)
@@ -137,6 +165,9 @@ fun ProfileScreen(onBack: () -> Unit, onSessionExpired: () -> Unit, viewModel: P
                         ProfileInfo("Никнейм", value.username)
                         ProfileInfo("Email", value.email)
                         ProfileInfo("Телефон", value.phone.ifBlank { "Не указан" })
+                        if (value.role == "STUDENT") value.lookingForTutor?.let { looking ->
+                            ProfileInfo("Ищу репетитора", if (looking) "Да" else "Нет")
+                        }
                         val date = runCatching {
                             Instant.parse(value.createdAt).atZone(ZoneId.systemDefault())
                                 .format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
@@ -153,6 +184,12 @@ fun ProfileScreen(onBack: () -> Unit, onSessionExpired: () -> Unit, viewModel: P
                                 ProfileInfo("Цена за занятие", "${questionnaire.lessonPrice} ₽")
                             }
                         }
+                        TextButton(onClick = {
+                            viewModel.clearDeletionError()
+                            confirmDeletion = true
+                        }, enabled = !state.deletingAccount) {
+                            Text("Удалить аккаунт", color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
                 state.error?.let {
@@ -161,6 +198,41 @@ fun ProfileScreen(onBack: () -> Unit, onSessionExpired: () -> Unit, viewModel: P
                 }
             }
         }
+    }
+    if (confirmDeletion) {
+        var password by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { if (!state.deletingAccount) confirmDeletion = false },
+            title = { Text("Удалить аккаунт?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Профиль, занятия, заявки и покупки будут удалены без возможности восстановления.")
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = {
+                            password = it
+                            viewModel.clearDeletionError()
+                        },
+                        label = { Text("Текущий пароль") },
+                        singleLine = true,
+                        enabled = !state.deletingAccount,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    state.deletionError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.deleteAccount(password) },
+                    enabled = password.isNotBlank() && !state.deletingAccount && !state.sessionExpired) {
+                    Text(if (state.deletingAccount) "Удаляем…" else "Удалить", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDeletion = false }, enabled = !state.deletingAccount) { Text("Отмена") }
+            },
+        )
     }
 }
 

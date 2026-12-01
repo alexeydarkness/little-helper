@@ -1,6 +1,7 @@
 package ru.littlehelper.backend.user;
 
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -13,6 +14,16 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
 	Optional<User> findByEmail(String email);
 
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select u from User u where u.email = :email")
+	Optional<User> findByEmailForUpdate(String email);
+
+	boolean existsByIdAndEmailVerifiedTrue(Long id);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select u from User u where u.verificationTokenHash = :tokenHash")
+	Optional<User> findByVerificationTokenForUpdate(String tokenHash);
+
 	boolean existsByEmail(String email);
 
 	boolean existsByEmailAndIdNot(String email, Long id);
@@ -21,18 +32,28 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
 	boolean existsByUsernameIgnoreCase(String username);
 
-	List<User> findByRoleOrderByFullNameAsc(Role role);
+	List<User> findByRoleAndEmailVerifiedTrueOrderByFullNameAsc(Role role);
 
 	@Query("""
 			select new ru.littlehelper.backend.user.UserSearchResult(u.id, u.fullName, u.username, u.role,
 				u.tutorSubjects, u.tutorExperienceYears, u.tutorLessonPrice)
 			from User u
-			where u.role = :role and (locate(lower(:term), lower(u.fullName)) > 0
+			where u.role = :role and u.emailVerified = true and (locate(lower(:term), lower(u.fullName)) > 0
 				or locate(lower(:term), lower(u.username)) > 0
 				or locate(lower(:term), lower(u.tutorSubjects)) > 0)
 			order by u.fullName, u.id
 			""")
 	List<UserSearchResult> searchByRoleAndTerm(Role role, String term, Pageable page);
+
+	@Query("""
+			select new ru.littlehelper.backend.user.UserSearchResult(u.id, u.fullName, u.username, u.role,
+				u.tutorSubjects, u.tutorExperienceYears, u.tutorLessonPrice)
+			from User u
+			where u.role = :role and u.emailVerified = true
+				and (:requireAvailability = false or u.lookingForTutor = true)
+			order by u.id
+			""")
+	Slice<UserSearchResult> findDirectory(Role role, boolean requireAvailability, Pageable page);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select u from User u where u.id = :id")
