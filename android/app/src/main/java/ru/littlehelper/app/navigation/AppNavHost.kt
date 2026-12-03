@@ -1,13 +1,17 @@
 package ru.littlehelper.app.navigation
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.navigation.NavHostController
 import androidx.navigation.NavType
+import androidx.navigation.compose.ComposeNavigator
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.yield
 import ru.littlehelper.app.data.AppRepository
 import ru.littlehelper.app.ui.auth.LoginScreen
 import ru.littlehelper.app.ui.auth.RegisterScreen
@@ -31,8 +35,7 @@ object Routes {
 }
 
 @Composable
-fun AppNavHost() {
-    val navController = rememberNavController()
+fun AppNavHost(navController: NavHostController = rememberNavController()) {
     val context = LocalContext.current
     val repository = remember { AppRepository.get(context) }
     val startDestination = remember { if (repository.hasSession()) Routes.HOME else Routes.LOGIN }
@@ -48,6 +51,14 @@ fun AppNavHost() {
         navController.navigate(Routes.LOGIN) {
             popUpTo(Routes.ROOT)
             launchSingleTop = true
+        }
+    }
+    val recoverScreen = {
+        if (repository.hasSession()) goHome() else goLogin()
+    }
+    val goBack = {
+        if (navController.previousBackStackEntry == null || !navController.popBackStack()) {
+            recoverScreen()
         }
     }
 
@@ -67,7 +78,7 @@ fun AppNavHost() {
                         popUpTo(Routes.REGISTER) { inclusive = true }
                     }
                 },
-                onLoginClick = { navController.popBackStack() },
+                onLoginClick = goBack,
             )
         }
         composable(Routes.VERIFY_EMAIL) {
@@ -84,7 +95,7 @@ fun AppNavHost() {
         }
         composable(Routes.PROFILE) {
             ProfileScreen(
-                onBack = { navController.popBackStack() },
+                onBack = goBack,
                 onSessionExpired = goLogin,
                 onVerifyNewEmail = {
                     goLogin()
@@ -95,21 +106,32 @@ fun AppNavHost() {
         composable(Routes.SEARCH, arguments = listOf(navArgument("isTutor") { type = NavType.BoolType })) { entry ->
             UserSearchScreen(
                 isTutor = entry.arguments?.getBoolean("isTutor") == true,
-                onBack = { navController.popBackStack() },
+                onBack = goBack,
                 onSessionExpired = goLogin,
             )
         }
         composable(Routes.SHOP) {
-            ShopScreen(onBack = { navController.popBackStack() }, onSessionExpired = goLogin)
+            ShopScreen(onBack = goBack, onSessionExpired = goLogin)
         }
         composable(Routes.CONNECTIONS, arguments = listOf(navArgument("isTutor") { type = NavType.BoolType })) { entry ->
             val isTutor = entry.arguments?.getBoolean("isTutor") == true
             ConnectionsScreen(
                 isTutor = isTutor,
-                onBack = { navController.popBackStack() },
+                onBack = goBack,
                 onFind = { navController.navigate("search/$isTutor") },
                 onSessionExpired = goLogin,
             )
+        }
+    }
+
+    LaunchedEffect(navController, repository) {
+        val navigator = navController.navigatorProvider.getNavigator(ComposeNavigator::class.java)
+        navigator.backStack.collect { entries ->
+            if (entries.isEmpty()) {
+                // Let Navigation finish any in-progress synchronous pop-and-navigate operation.
+                yield()
+                if (navController.currentDestination == null) recoverScreen()
+            }
         }
     }
 }
