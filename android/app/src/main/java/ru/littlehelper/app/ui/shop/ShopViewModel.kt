@@ -18,11 +18,12 @@ data class ShopUiState(
     val loading: Boolean = false,
     val confirmation: ShopItem? = null,
     val purchasingItemId: String? = null,
+    val applyingItemId: String? = null,
     val error: String? = null,
     val message: String? = null,
     val sessionExpired: Boolean = false,
 ) {
-    val busy: Boolean get() = loading || purchasingItemId != null
+    val busy: Boolean get() = loading || purchasingItemId != null || applyingItemId != null
 }
 
 class ShopViewModel(application: Application) : AndroidViewModel(application) {
@@ -94,12 +95,31 @@ class ShopViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun applyAppearance(itemId: String) {
+        val current = mutableState.value
+        if (current.busy || current.confirmation != null || current.sessionExpired) return
+        val item = current.catalog?.items?.firstOrNull { it.id == itemId } ?: return
+        if (!item.owned || item.active) return
+        mutableState.value = current.copy(applyingItemId = itemId, error = null, message = null)
+        viewModelScope.launch {
+            try {
+                val catalog = repository.applyShopAppearance(itemId)
+                mutableState.update { it.copy(catalog = catalog, applyingItemId = null, message = "Оформление применено") }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                showError(error, "Не удалось применить оформление")
+            }
+        }
+    }
+
     private fun showError(error: Exception, fallback: String) {
         val failure = error as? ApiFailure
         mutableState.update {
             it.copy(
                 loading = false,
                 purchasingItemId = null,
+                applyingItemId = null,
                 sessionExpired = failure?.unauthorized == true,
                 error = if (failure?.status == 409) "Недостаточно монет" else failure?.message ?: fallback,
             )

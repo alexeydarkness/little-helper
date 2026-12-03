@@ -12,9 +12,11 @@ public record UserResponse(
 		int balance,
 		Instant createdAt,
 		String avatarBase64,
-	TutorQuestionnaire questionnaire,
-	boolean lookingForTutor,
-	boolean emailVerified
+		TutorQuestionnaire questionnaire,
+		boolean lookingForTutor,
+		boolean emailVerified,
+		String activeFrameId,
+		String activeBackgroundId
 ) {
 
 	public static UserResponse from(User user) {
@@ -30,7 +32,9 @@ public record UserResponse(
 				user.getAvatarBase64(),
 			user.tutorQuestionnaire(),
 			user.isLookingForTutor(),
-			user.isEmailVerified()
+			user.isEmailVerified(),
+				user.getActiveFrameId(),
+				user.getActiveBackgroundId()
 		);
 	}
 }

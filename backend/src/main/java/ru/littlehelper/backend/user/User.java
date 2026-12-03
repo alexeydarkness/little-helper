@@ -70,6 +70,12 @@ public class User {
 	@Column(nullable = false)
 	private int balance = 0;
 
+	@Column(name = "active_frame_id", nullable = false, length = 40)
+	private String activeFrameId = "frame_default";
+
+	@Column(name = "active_background_id", nullable = false, length = 40)
+	private String activeBackgroundId = "bg_default";
+
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt = Instant.now();
 
@@ -167,6 +173,22 @@ public class User {
 
 	public int getBalance() {
 		return balance;
+	}
+
+	public String getActiveFrameId() {
+		return activeFrameId;
+	}
+
+	public String getActiveBackgroundId() {
+		return activeBackgroundId;
+	}
+
+	public void selectFrame(String itemId) {
+		activeFrameId = itemId;
+	}
+
+	public void selectBackground(String itemId) {
+		activeBackgroundId = itemId;
 	}
 
 	public boolean trySpendCoins(int price) {

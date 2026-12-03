@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -33,6 +34,7 @@ import ru.littlehelper.app.data.TutorQuestionnaire
 import ru.littlehelper.app.ui.auth.AuthValidation
 import ru.littlehelper.app.ui.common.Logo
 import ru.littlehelper.app.ui.theme.GreenTopBar
+import ru.littlehelper.app.ui.theme.avatarFrameBrush
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -88,7 +90,11 @@ fun ProfileScreen(
                         }.getOrNull()
                     }
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        val photoModifier = Modifier.size(112.dp).clip(CircleShape)
+                        val frame = remember(value.activeFrameId) { avatarFrameBrush(value.activeFrameId) }
+                        val frameModifier = if (frame == null) Modifier else {
+                            Modifier.border(5.dp, frame, CircleShape).padding(5.dp)
+                        }
+                        val photoModifier = Modifier.size(112.dp).then(frameModifier).clip(CircleShape)
                             .clickable(enabled = state.editing && !state.saving) { picker.launch("image/*") }
                         if (bitmap == null) Logo(modifier = photoModifier, size = 112.dp)
                         else Image(bitmap, contentDescription = "Аватар", modifier = photoModifier, contentScale = ContentScale.Crop)

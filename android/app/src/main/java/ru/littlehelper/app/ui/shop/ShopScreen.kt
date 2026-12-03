@@ -26,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -133,7 +134,9 @@ fun ShopScreen(
                             canAfford = product.price <= catalog.balance,
                             enabled = !state.busy,
                             purchasing = state.purchasingItemId == product.id,
+                            applying = state.applyingItemId == product.id,
                             onBuy = { viewModel.selectItem(product.id) },
+                            onApply = { viewModel.applyAppearance(product.id) },
                         )
                     }
                 }
@@ -153,7 +156,15 @@ fun ShopScreen(
 }
 
 @Composable
-private fun ShopItemCard(item: ShopItem, canAfford: Boolean, enabled: Boolean, purchasing: Boolean, onBuy: () -> Unit) {
+private fun ShopItemCard(
+    item: ShopItem,
+    canAfford: Boolean,
+    enabled: Boolean,
+    purchasing: Boolean,
+    applying: Boolean,
+    onBuy: () -> Unit,
+    onApply: () -> Unit,
+) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -169,8 +180,13 @@ private fun ShopItemCard(item: ShopItem, canAfford: Boolean, enabled: Boolean, p
                     Text(item.description, style = MaterialTheme.typography.bodyMedium)
                 }
             }
-            if (item.owned) {
+            if (item.active) {
+                Text("Применено", style = MaterialTheme.typography.labelLarge)
+            } else if (item.owned) {
                 Text(if (item.price == 0) "Доступно сразу" else "Уже куплено", style = MaterialTheme.typography.labelLarge)
+                OutlinedButton(onClick = onApply, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (applying) "Применяем…" else "Применить")
+                }
             } else {
                 Text("Цена: ${item.price} монет", style = MaterialTheme.typography.labelLarge)
                 Button(onClick = onBuy, enabled = enabled && canAfford, modifier = Modifier.fillMaxWidth()) {

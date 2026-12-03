@@ -14,7 +14,12 @@ import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.LocalTime
 
-data class AppUser(val id: Long, val fullName: String, val role: String) {
+data class AppUser(
+    val id: Long,
+    val fullName: String,
+    val role: String,
+    val activeBackgroundId: String = "bg_default",
+) {
     val isTutor: Boolean get() = role == "TUTOR"
 }
 
@@ -57,6 +62,7 @@ data class ShopItem(
     val type: ShopItemType,
     val price: Int,
     val owned: Boolean,
+    val active: Boolean,
 )
 
 data class ShopCatalog(val balance: Int, val items: List<ShopItem>)
@@ -109,6 +115,7 @@ data class UserProfile(
     val questionnaire: TutorQuestionnaire? = null,
     val lookingForTutor: Boolean? = null,
     val emailVerified: Boolean = true,
+    val activeFrameId: String = "frame_default",
 )
 
 data class UserDirectoryPage(val items: List<UserSearchResult>, val hasNext: Boolean)
@@ -159,7 +166,10 @@ class AppRepository private constructor(context: Context) {
 
     suspend fun currentUser(): AppUser {
         val user = JSONObject(request("GET", "/users/me"))
-        return AppUser(user.getLong("id"), user.getString("fullName"), user.getString("role"))
+        return AppUser(
+            user.getLong("id"), user.getString("fullName"), user.getString("role"),
+            user.optString("activeBackgroundId", "bg_default"),
+        )
     }
 
     suspend fun profile(): UserProfile = parseProfile(JSONObject(request("GET", "/users/me")))
@@ -185,6 +195,7 @@ class AppRepository private constructor(context: Context) {
         parseQuestionnaire(value),
         if (value.isNull("lookingForTutor")) null else value.getBoolean("lookingForTutor"),
         value.optBoolean("emailVerified", true),
+        value.optString("activeFrameId", "frame_default"),
     )
 
     private fun parseQuestionnaire(user: JSONObject): TutorQuestionnaire? =
@@ -235,18 +246,24 @@ class AppRepository private constructor(context: Context) {
         ConnectionStatus.valueOf(value.getString("status")), value.getBoolean("incoming"),
     )
 
-    suspend fun shopCatalog(): ShopCatalog {
-        val response = JSONObject(request("GET", "/shop"))
+    suspend fun shopCatalog(): ShopCatalog = parseShopCatalog(JSONObject(request("GET", "/shop")))
+
+    suspend fun applyShopAppearance(itemId: String): ShopCatalog =
+        parseShopCatalog(JSONObject(request("PUT", "/shop/appearance", JSONObject().put("itemId", itemId))))
+
+    private fun parseShopCatalog(response: JSONObject): ShopCatalog {
         val items = response.getJSONArray("items")
         return ShopCatalog(response.getInt("balance"), List(items.length()) { index ->
             val item = items.getJSONObject(index)
+            val id = item.getString("id")
             ShopItem(
-                id = item.getString("id"),
+                id = id,
                 name = item.getString("name"),
                 description = item.getString("description"),
                 type = ShopItemType.valueOf(item.getString("type")),
                 price = item.getInt("price"),
                 owned = item.getBoolean("owned"),
+                active = item.optBoolean("active", id == "frame_default" || id == "bg_default"),
             )
         })
     }

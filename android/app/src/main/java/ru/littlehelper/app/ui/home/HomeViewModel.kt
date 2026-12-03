@@ -53,9 +53,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         loadJob = viewModelScope.launch {
             try {
                 val user = repository.currentUser()
+                mutableState.update { it.copy(user = user) }
                 val students = if (user.isTutor) repository.students() else emptyList()
                 val lessons = repository.lessons(date)
-                mutableState.update { it.copy(user = user, students = students, lessons = lessons, loading = false) }
+                mutableState.update { it.copy(students = students, lessons = lessons, loading = false) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {

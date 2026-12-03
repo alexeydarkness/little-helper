@@ -30,6 +30,7 @@ import ru.littlehelper.app.data.Lesson
 import ru.littlehelper.app.ui.common.Logo
 import ru.littlehelper.app.ui.theme.GreenSlot
 import ru.littlehelper.app.ui.theme.GreenTopBar
+import ru.littlehelper.app.ui.theme.scheduleBackground
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -83,7 +84,13 @@ fun HomeContent(
     var menuOpen by remember { mutableStateOf(false) }
     var calendarOpen by remember { mutableStateOf(false) }
     val activity = LocalContext.current as? Activity
+    val backgroundId = state.user?.activeBackgroundId
+    val darkBackground = backgroundId == "bg_dark"
+    val background = scheduleBackground(backgroundId)
+    val foreground = if (darkBackground) Color(0xFFF1F6F4) else MaterialTheme.colorScheme.onBackground
     Scaffold(
+        containerColor = background,
+        contentColor = foreground,
         topBar = {
             CenterAlignedTopAppBar(
                 title = { Text("Little helper") },
@@ -164,12 +171,14 @@ fun HomeContent(
             }
             when {
                 state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+                    CircularProgressIndicator(color = if (darkBackground) foreground else MaterialTheme.colorScheme.primary)
                 }
                 state.error != null -> Column(Modifier.fillMaxWidth().padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(state.error, color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = onRefresh) { Text("Повторить") }
+                    Text(state.error, color = if (darkBackground) Color(0xFFFFB4AB) else MaterialTheme.colorScheme.error)
+                    TextButton(onClick = onRefresh) {
+                        Text("Повторить", color = if (darkBackground) foreground else Color.Unspecified)
+                    }
                 }
                 state.user != null -> key(state.date) {
                     DaySchedule(state.lessons, state.user, onFreeSlot, onLesson)
@@ -219,7 +228,7 @@ private fun DaySchedule(lessons: List<Lesson>, user: AppUser,
             val lesson = entry.lesson
             if (lesson == null) {
                 Card(onClick = { onFreeSlot(entry.start, entry.end) }, enabled = user.isTutor,
-                    colors = CardDefaults.cardColors(containerColor = GreenSlot)) {
+                    colors = CardDefaults.cardColors(containerColor = GreenSlot, contentColor = MaterialTheme.colorScheme.onSurface)) {
                     Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         TimeLabel(entry.start.format(timeFormat))
                         Text("Свободно", modifier = Modifier.weight(1f).padding(horizontal = 14.dp))
