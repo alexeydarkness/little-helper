@@ -23,7 +23,7 @@ import ru.littlehelper.app.ui.theme.LittleHelperTheme
 fun LoginScreen(
     onLoggedIn: () -> Unit,
     onRegisterClick: () -> Unit,
-    onVerifyEmail: () -> Unit,
+    onVerifyEmail: (String) -> Unit,
     viewModel: LoginViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -32,10 +32,10 @@ fun LoginScreen(
         if (state.success) onLoggedIn()
     }
 
-    LaunchedEffect(state.verificationSent) {
-        if (state.verificationSent) {
+    LaunchedEffect(state.verificationSentTo) {
+        state.verificationSentTo?.let { email ->
             viewModel.verificationScreenOpened()
-            onVerifyEmail()
+            onVerifyEmail(email)
         }
     }
 
@@ -45,7 +45,7 @@ fun LoginScreen(
         onPasswordChange = viewModel::onPasswordChange,
         onSubmit = viewModel::submit,
         onRegisterClick = onRegisterClick,
-        onVerifyEmail = onVerifyEmail,
+        onVerifyEmail = { onVerifyEmail(state.email) },
         onResendVerification = viewModel::resendVerification,
     )
 }

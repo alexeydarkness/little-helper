@@ -21,7 +21,7 @@ data class LoginUiState(
     val loading: Boolean = false,
     val success: Boolean = false,
     val verificationRequired: Boolean = false,
-    val verificationSent: Boolean = false,
+    val verificationSentTo: String? = null,
 )
 
 class LoginViewModel(application: Application) : AndroidViewModel(application) {
@@ -70,7 +70,7 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 repository.resendVerification(current.email, current.password)
-                _state.update { it.copy(loading = false, verificationSent = true, password = "") }
+                _state.update { it.copy(loading = false, verificationSentTo = current.email, password = "") }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -80,6 +80,6 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun verificationScreenOpened() = _state.update {
-        it.copy(verificationSent = false, verificationRequired = false, password = "", formError = null)
+        it.copy(verificationSentTo = null, verificationRequired = false, password = "", formError = null)
     }
 }

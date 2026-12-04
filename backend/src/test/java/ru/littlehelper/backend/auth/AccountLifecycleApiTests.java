@@ -14,13 +14,19 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import ru.littlehelper.backend.user.Role;
 import ru.littlehelper.backend.user.User;
 import ru.littlehelper.backend.user.UserRepository;
 
+import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -65,15 +71,64 @@ class AccountLifecycleApiTests {
         verify(mail).send(message.capture());
         assertThat(message.getValue().getTo()).containsExactly(email);
         String code = message.getValue().getText().split("\n\n")[1];
-        String body = "{\"code\":\"" + code + "\"}";
-        String response = mvc.perform(post("/api/v1/auth/verify-email").contentType(MediaType.APPLICATION_JSON)
-                        .content(body)).andExpect(status().isOk())
+        assertThat(code).matches("[0-9]{6}");
+        User pending = users.findByEmail(email).orElseThrow();
+        assertThat(Duration.between(pending.getVerificationSentAt(), pending.getVerificationExpiresAt()))
+                .isEqualTo(Duration.ofMinutes(10));
+        mvc.perform(verifyCode("different@example.com", code)).andExpect(status().isBadRequest());
+        String response = mvc.perform(verifyCode(email, code)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.user.emailVerified").value(true)).andReturn().getResponse().getContentAsString();
         String token = JsonPath.read(response, "$.token");
         mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
-        mvc.perform(post("/api/v1/auth/verify-email").contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isBadRequest());
+        mvc.perform(verifyCode(email, code)).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void rejectsExpiredCodesAndBlocksCorrectCodeAfterFiveIncorrectAttemptsUntilResend() throws Exception {
+        String email = "limited@example.com";
+        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
+                        .content(registration("limited_account", email))).andExpect(status().isCreated());
+        var message = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mail).send(message.capture());
+        String code = message.getValue().getText().split("\n\n")[1];
+        String incorrect = code.equals("000000") ? "000001" : "000000";
+        for (int attempt = 1; attempt < 5; attempt++) {
+            mvc.perform(verifyCode(email, incorrect)).andExpect(status().isBadRequest());
+        }
+        mvc.perform(verifyCode(email, incorrect)).andExpect(status().isTooManyRequests());
+        mvc.perform(verifyCode(email, code)).andExpect(status().isTooManyRequests());
+        assertThat(users.findByEmail(email).orElseThrow().getVerificationAttempts()).isEqualTo(5);
+
+        var now = OffsetDateTime.now(ZoneOffset.UTC);
+        database.update("UPDATE users SET verification_sent_at = ?, verification_expires_at = ? WHERE email = ?",
+                now.minusMinutes(11), now.minusMinutes(1), email);
+        mvc.perform(verifyCode(email, code)).andExpect(status().isBadRequest());
+        mvc.perform(post("/api/v1/auth/resend-verification").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"limited@example.com\",\"password\":\"TestPass123\"}"))
+                .andExpect(status().isNoContent());
+
+        var messages = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mail, times(2)).send(messages.capture());
+        String newCode = messages.getAllValues().getLast().getText().split("\n\n")[1];
+        assertThat(newCode).matches("[0-9]{6}").isNotEqualTo(code);
+        assertThat(users.findByEmail(email).orElseThrow().getVerificationAttempts()).isZero();
+        mvc.perform(verifyCode(email, code)).andExpect(status().isBadRequest());
+        mvc.perform(verifyCode(email, newCode)).andExpect(status().isOk());
+    }
+
+    @Test
+    void stillAcceptsAValidPreviouslyIssuedCodeWithoutEmail() throws Exception {
+        String email = "legacy-code@example.com";
+        users.saveAndFlush(new User("legacy_code", email, "unused", "Legacy", null, Role.STUDENT));
+        String oldCode = "Z".repeat(43);
+        database.update("UPDATE users SET email_verified = FALSE, verification_token_hash = ?, verification_expires_at = ? WHERE email = ?",
+                EmailVerification.legacyHash(oldCode), OffsetDateTime.now(ZoneOffset.UTC).plusMinutes(20), email);
+
+        mvc.perform(post("/api/v1/auth/verify-email").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"%s\"}".formatted(oldCode)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.emailVerified").value(true));
     }
 
     @Test
@@ -114,6 +169,11 @@ class AccountLifecycleApiTests {
         assertThat(database.queryForObject("SELECT COUNT(*) FROM learning_connections WHERE student_id = ?", Integer.class, id)).isZero();
         assertThat(database.queryForObject("SELECT COUNT(*) FROM shop_purchases WHERE user_id = ?", Integer.class, id)).isZero();
         mvc.perform(get("/api/v1/users/me").header("Authorization", bearer)).andExpect(status().isUnauthorized());
+    }
+
+    private MockHttpServletRequestBuilder verifyCode(String email, String code) {
+        return post("/api/v1/auth/verify-email").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"%s\",\"code\":\"%s\"}".formatted(email, code));
     }
 
     private String registration(String username, String email) {

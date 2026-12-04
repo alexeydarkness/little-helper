@@ -3,13 +3,13 @@ package ru.littlehelper.backend.auth;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Transactional;
 import ru.littlehelper.backend.common.ApiException;
 import ru.littlehelper.backend.user.ContactFormat;
 import ru.littlehelper.backend.user.User;
 import ru.littlehelper.backend.user.UserRepository;
 import ru.littlehelper.backend.user.UserResponse;
-
-import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -75,14 +75,35 @@ public class AuthService {
 		return toResponse(user);
 	}
 
-	@Transactional
-	public AuthResponse confirmEmail(String code) {
+	// An incorrect code must consume its attempt even when the response is an error.
+	@Transactional(noRollbackFor = ApiException.class)
+	public AuthResponse confirmEmail(String email, String code) {
 		ApiException invalid = ApiException.badRequest("Код недействителен или просрочен");
-		User user = users.findByVerificationTokenForUpdate(EmailVerification.hash(code))
-				.orElseThrow(() -> invalid);
-		if (!user.getVerificationExpiresAt().isAfter(Instant.now())) throw invalid;
+		boolean shortCode = code.length() == 6;
+		String normalizedEmail = email == null ? "" : ContactFormat.normalizeEmail(email);
+		if (shortCode && normalizedEmail.isEmpty()) throw ApiException.badRequest("Укажите почту для подтверждения");
+		User user = (shortCode ? users.findByEmailForUpdate(normalizedEmail)
+				: users.findByVerificationTokenForUpdate(EmailVerification.legacyHash(code))).orElseThrow(() -> invalid);
+		if (!normalizedEmail.isEmpty() && !normalizedEmail.equals(user.getEmail())) throw invalid;
+
+		Instant expiresAt = user.getVerificationExpiresAt();
+		if (user.isEmailVerified() || expiresAt == null || !expiresAt.isAfter(Instant.now())) throw invalid;
+		if (shortCode) {
+			if (user.getVerificationSentAt() == null) throw invalid;
+			if (user.getVerificationAttempts() >= EmailVerification.MAX_ATTEMPTS) throw attemptsExhausted();
+			if (!verification.matches(user, code)) {
+				user.recordVerificationFailure();
+				if (user.getVerificationAttempts() >= EmailVerification.MAX_ATTEMPTS) throw attemptsExhausted();
+				throw invalid;
+			}
+		}
+
 		user.verifyEmail();
 		return toResponse(user);
+	}
+
+	private static ApiException attemptsExhausted() {
+		return ApiException.tooManyRequests("Попытки закончились. Запросите новый код на экране входа.");
 	}
 
 	@Transactional

@@ -31,7 +31,7 @@ data class RegisterUiState(
     val formError: String? = null,
     val loading: Boolean = false,
     val success: Boolean = false,
-    val verificationRequired: Boolean = false,
+    val verificationEmail: String? = null,
 )
 
 class RegisterViewModel(application: Application) : AndroidViewModel(application) {
@@ -75,7 +75,14 @@ class RegisterViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 val loggedIn = repository.register(s.username, s.fullName, s.phone, s.role.name, s.email, s.password)
-                _state.update { it.copy(loading = false, success = loggedIn, verificationRequired = !loggedIn, password = "") }
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        success = loggedIn,
+                        verificationEmail = s.email.takeUnless { loggedIn },
+                        password = "",
+                    )
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {

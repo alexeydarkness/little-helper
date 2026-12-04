@@ -59,6 +59,12 @@ public class User {
 	@Column(name = "verification_expires_at")
 	private Instant verificationExpiresAt;
 
+	@Column(name = "verification_sent_at")
+	private Instant verificationSentAt;
+
+	@Column(name = "verification_attempts", nullable = false)
+	private int verificationAttempts;
+
 	@Column(name = "looking_for_tutor", nullable = false)
 	private boolean lookingForTutor;
 
@@ -128,16 +134,36 @@ public class User {
 		return verificationExpiresAt;
 	}
 
-	public void requireEmailVerification(String tokenHash, Instant expiresAt) {
+	public String getVerificationTokenHash() {
+		return verificationTokenHash;
+	}
+
+	public Instant getVerificationSentAt() {
+		return verificationSentAt;
+	}
+
+	public int getVerificationAttempts() {
+		return verificationAttempts;
+	}
+
+	public void recordVerificationFailure() {
+		verificationAttempts++;
+	}
+
+	public void requireEmailVerification(String tokenHash, Instant sentAt, Instant expiresAt) {
 		emailVerified = false;
 		verificationTokenHash = tokenHash;
+		verificationSentAt = sentAt;
 		verificationExpiresAt = expiresAt;
+		verificationAttempts = 0;
 	}
 
 	public void verifyEmail() {
 		emailVerified = true;
 		verificationTokenHash = null;
+		verificationSentAt = null;
 		verificationExpiresAt = null;
+		verificationAttempts = 0;
 	}
 
 	public boolean isLookingForTutor() {

@@ -148,9 +148,9 @@ class AppRepository private constructor(context: Context) {
         return true
     }
 
-    suspend fun verifyEmail(code: String) {
-        val response = JSONObject(request("POST", "/auth/verify-email",
-            JSONObject().put("code", code.trim()), authenticated = false))
+    suspend fun verifyEmail(email: String, code: String) {
+        val body = JSONObject().put("email", email.trim()).put("code", code.trim())
+        val response = JSONObject(request("POST", "/auth/verify-email", body, authenticated = false))
         session.edit { putString("token", response.getString("token")) }
     }
 

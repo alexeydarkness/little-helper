@@ -38,7 +38,7 @@ import ru.littlehelper.app.ui.theme.LittleHelperTheme
 @Composable
 fun RegisterScreen(
     onRegistered: () -> Unit,
-    onVerificationRequired: () -> Unit,
+    onVerificationRequired: (String) -> Unit,
     onLoginClick: () -> Unit,
     viewModel: RegisterViewModel = viewModel(),
 ) {
@@ -48,8 +48,8 @@ fun RegisterScreen(
         if (state.success) onRegistered()
     }
 
-    LaunchedEffect(state.verificationRequired) {
-        if (state.verificationRequired) onVerificationRequired()
+    LaunchedEffect(state.verificationEmail) {
+        state.verificationEmail?.let(onVerificationRequired)
     }
 
     RegisterContent(

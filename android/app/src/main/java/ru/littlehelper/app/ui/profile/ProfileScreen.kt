@@ -44,7 +44,7 @@ import java.time.format.DateTimeFormatter
 fun ProfileScreen(
     onBack: () -> Unit,
     onSessionExpired: () -> Unit,
-    onVerifyNewEmail: () -> Unit,
+    onVerifyNewEmail: (String) -> Unit,
     viewModel: ProfileViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -56,7 +56,7 @@ fun ProfileScreen(
         if (state.sessionExpired) onSessionExpired()
     }
     LaunchedEffect(state.verificationRequired) {
-        if (state.verificationRequired) onVerifyNewEmail()
+        if (state.verificationRequired) state.profile?.email?.let(onVerifyNewEmail)
     }
     BackHandler(enabled = state.editing || state.saving || state.deletingAccount) {
         if (!state.saving && !state.deletingAccount) viewModel.cancel()
