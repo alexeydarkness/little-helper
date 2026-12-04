@@ -49,6 +49,8 @@ fun ProfileScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var confirmDeletion by remember { mutableStateOf(false) }
+    val emailChanged = state.editing && state.draft?.email?.trim()?.equals(state.profile?.email, ignoreCase = true) == false
+    var currentPassword by remember(emailChanged) { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let(viewModel::photo)
     }
@@ -115,6 +117,18 @@ fun ProfileScreen(
                         ProfileField("Email", value.email, !state.saving, KeyboardType.Email, AuthValidation.EMAIL_EXAMPLE) {
                             viewModel.change(value.copy(email = it))
                         }
+                        if (emailChanged) {
+                            OutlinedTextField(
+                                value = currentPassword,
+                                onValueChange = { currentPassword = it },
+                                label = { Text("Текущий пароль для смены почты") },
+                                singleLine = true,
+                                enabled = !state.saving,
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                         ProfileField("Полное имя", value.fullName, !state.saving) {
                             viewModel.change(value.copy(fullName = it))
                         }
@@ -160,7 +174,7 @@ fun ProfileScreen(
                             }
                         }
                         if (state.saving) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        Button(onClick = viewModel::save, enabled = !state.saving, modifier = Modifier.fillMaxWidth()) {
+                        Button(onClick = { viewModel.save(currentPassword) }, enabled = !state.saving, modifier = Modifier.fillMaxWidth()) {
                             Text("Сохранить")
                         }
                         OutlinedButton(onClick = viewModel::cancel, enabled = !state.saving, modifier = Modifier.fillMaxWidth()) {

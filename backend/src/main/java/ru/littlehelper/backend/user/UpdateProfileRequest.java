@@ -13,6 +13,7 @@ public record UpdateProfileRequest(
         String phone,
         @Size(max = 400000, message = "Слишком большое фото") String avatarBase64,
         @Valid TutorQuestionnaire questionnaire,
-        Boolean lookingForTutor
+        Boolean lookingForTutor,
+        @Size(max = 72, message = "Слишком длинный пароль") String currentPassword
 ) {
 }

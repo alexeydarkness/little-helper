@@ -18,7 +18,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
 	@Query("select u from User u where u.email = :email")
 	Optional<User> findByEmailForUpdate(String email);
 
-	boolean existsByIdAndEmailVerifiedTrue(Long id);
+	boolean existsByIdAndEmailVerifiedTrueAndSessionVersion(Long id, int sessionVersion);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select u from User u where u.verificationTokenHash = :tokenHash")

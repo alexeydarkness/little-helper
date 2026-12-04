@@ -65,6 +65,18 @@ public class User {
 	@Column(name = "verification_attempts", nullable = false)
 	private int verificationAttempts;
 
+	@Column(name = "password_reset_hash", length = 64)
+	private String passwordResetHash;
+
+	@Column(name = "password_reset_expires_at")
+	private Instant passwordResetExpiresAt;
+
+	@Column(name = "password_reset_attempts", nullable = false)
+	private int passwordResetAttempts;
+
+	@Column(name = "session_version", nullable = false)
+	private int sessionVersion;
+
 	@Column(name = "looking_for_tutor", nullable = false)
 	private boolean lookingForTutor;
 
@@ -112,6 +124,44 @@ public class User {
 
 	public String getPasswordHash() {
 		return passwordHash;
+	}
+
+	public String getPasswordResetHash() {
+		return passwordResetHash;
+	}
+
+	public Instant getPasswordResetExpiresAt() {
+		return passwordResetExpiresAt;
+	}
+
+	public int getPasswordResetAttempts() {
+		return passwordResetAttempts;
+	}
+
+	public int getSessionVersion() {
+		return sessionVersion;
+	}
+
+	public void issuePasswordReset(String hash, Instant expiresAt) {
+		passwordResetHash = hash;
+		passwordResetExpiresAt = expiresAt;
+		passwordResetAttempts = 0;
+	}
+
+	public void recordPasswordResetFailure() {
+		passwordResetAttempts++;
+	}
+
+	public void resetPassword(String hash) {
+		passwordHash = hash;
+		sessionVersion++;
+		clearPasswordReset();
+	}
+
+	private void clearPasswordReset() {
+		passwordResetHash = null;
+		passwordResetExpiresAt = null;
+		passwordResetAttempts = 0;
 	}
 
 	public String getFullName() {
@@ -189,6 +239,7 @@ public class User {
 	}
 
 	public void updateProfile(String username, String email, String fullName, String phone, String avatar) {
+		if (!this.email.equals(email)) clearPasswordReset();
 		this.username = username;
 		this.usernameKey = username.toLowerCase(Locale.ROOT);
 		this.email = email;

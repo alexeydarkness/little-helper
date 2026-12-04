@@ -12,6 +12,11 @@ import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -20,12 +25,15 @@ import ru.littlehelper.backend.user.User;
 import ru.littlehelper.backend.user.UserRepository;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -46,6 +54,7 @@ class AccountLifecycleApiTests {
     @Autowired MockMvc mvc;
     @Autowired UserRepository users;
     @Autowired JwtService jwtService;
+    @Autowired JwtEncoder jwtEncoder;
     @Autowired PasswordEncoder passwords;
     @Autowired JdbcTemplate database;
     @MockitoBean JavaMailSender mail;
@@ -141,6 +150,79 @@ class AccountLifecycleApiTests {
     }
 
     @Test
+    void resetsPasswordOnceAndRevokesExistingSessions() throws Exception {
+        String email = "password-reset@example.com";
+        User user = users.saveAndFlush(new User("password_reset", email, passwords.encode(PASSWORD),
+                "Test User", null, Role.STUDENT));
+        String oldToken = jwtService.createToken(user);
+        Instant now = Instant.now();
+        var oldClaims = JwtClaimsSet.builder().subject(user.getId().toString()).issuedAt(now)
+                .expiresAt(now.plusSeconds(600)).claim("role", user.getRole().name()).build();
+        String legacyToken = jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), oldClaims))
+                .getTokenValue();
+        mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + oldToken))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + legacyToken))
+                .andExpect(status().isOk());
+
+        mvc.perform(requestReset("missing-account@example.com")).andExpect(status().isNoContent());
+        mvc.perform(requestReset(email.toUpperCase(Locale.ROOT))).andExpect(status().isNoContent());
+        String code = resetCodeFromMail(email);
+        String hash = users.findByEmail(email).orElseThrow().getPasswordResetHash();
+        assertThat(hash).hasSize(64).isNotEqualTo(code);
+        mvc.perform(requestReset(email)).andExpect(status().isNoContent());
+        assertThat(users.findByEmail(email).orElseThrow().getPasswordResetHash()).isEqualTo(hash);
+
+        mvc.perform(resetPassword("missing-account@example.com", code)).andExpect(status().isBadRequest());
+        mvc.perform(resetPassword(email, code)).andExpect(status().isNoContent());
+        mvc.perform(resetPassword(email, code)).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + oldToken))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + legacyToken))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(login(email, PASSWORD)).andExpect(status().isUnauthorized());
+        String login = mvc.perform(login(email, "NewPassword123")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + JsonPath.read(login, "$.token")))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void rejectsExpiredResetCodesAndLimitsIncorrectAttemptsPerCode() throws Exception {
+        String email = "reset-limit@example.com";
+        users.saveAndFlush(new User("reset_limit", email, passwords.encode(PASSWORD), "Test User", null, Role.STUDENT));
+        mvc.perform(requestReset(email)).andExpect(status().isNoContent());
+        String code = resetCodeFromMail(email);
+        OffsetDateTime originalExpiry = database.queryForObject("SELECT password_reset_expires_at FROM users WHERE email = ?",
+                OffsetDateTime.class, email);
+        database.update("UPDATE users SET password_reset_expires_at = ? WHERE email = ?",
+                OffsetDateTime.now(ZoneOffset.UTC).minusMinutes(1), email);
+        mvc.perform(resetPassword(email, code)).andExpect(status().isBadRequest());
+        assertThat(users.findByEmail(email).orElseThrow().getPasswordResetAttempts()).isZero();
+
+        database.update("UPDATE users SET password_reset_expires_at = ? WHERE email = ?", originalExpiry, email);
+        String incorrect = code.equals("000000") ? "000001" : "000000";
+        for (int attempt = 0; attempt < 5; attempt++) {
+            mvc.perform(resetPassword(email, incorrect)).andExpect(status().isBadRequest());
+        }
+        mvc.perform(resetPassword(email, code)).andExpect(status().isBadRequest());
+        assertThat(users.findByEmail(email).orElseThrow().getPasswordResetAttempts()).isEqualTo(5);
+        mvc.perform(login(email, PASSWORD)).andExpect(status().isOk());
+    }
+
+    @Test
+    void doesNotIssueRecoveryCodesForUnverifiedAddresses() throws Exception {
+        String email = "unverified-reset@example.com";
+        User user = new User("unverified_reset", email, passwords.encode(PASSWORD), "Test User", null, Role.STUDENT);
+        Instant now = Instant.now();
+        user.requireEmailVerification("pending", now, now.plusSeconds(600));
+        users.saveAndFlush(user);
+        mvc.perform(requestReset(email)).andExpect(status().isNoContent());
+        assertThat(users.findByEmail(email).orElseThrow().getPasswordResetHash()).isNull();
+        mvc.perform(resetPassword(email, "123456")).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void deletesOnlyTheRequestedAccountAndRevokesItsToken() throws Exception {
         User student = users.saveAndFlush(new User("delete_student", "delete-student@example.com",
                 passwords.encode(PASSWORD), "Student", null, Role.STUDENT));
@@ -174,6 +256,30 @@ class AccountLifecycleApiTests {
     private MockHttpServletRequestBuilder verifyCode(String email, String code) {
         return post("/api/v1/auth/verify-email").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"%s\",\"code\":\"%s\"}".formatted(email, code));
+    }
+
+    private MockHttpServletRequestBuilder requestReset(String email) {
+        return post("/api/v1/auth/request-password-reset").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"%s\"}".formatted(email));
+    }
+
+    private MockHttpServletRequestBuilder resetPassword(String email, String code) {
+        return post("/api/v1/auth/reset-password").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"%s\",\"code\":\"%s\",\"password\":\"NewPassword123\"}".formatted(email, code));
+    }
+
+    private MockHttpServletRequestBuilder login(String email, String password) {
+        return post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password));
+    }
+
+    private String resetCodeFromMail(String email) {
+        var message = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mail, timeout(5000)).send(message.capture());
+        assertThat(message.getValue().getTo()).containsExactly(email);
+        String code = message.getValue().getText().split("\n\n")[1];
+        assertThat(code).matches("[0-9]{6}");
+        return code;
     }
 
     private String registration(String username, String email) {

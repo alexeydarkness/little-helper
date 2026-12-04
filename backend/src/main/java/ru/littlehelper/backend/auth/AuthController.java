@@ -16,9 +16,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
 	private final AuthService authService;
+	private final PasswordResetService passwordReset;
 
-	public AuthController(AuthService authService) {
+	public AuthController(AuthService authService, PasswordResetService passwordReset) {
 		this.authService = authService;
+		this.passwordReset = passwordReset;
 	}
 
 	@PostMapping("/register")
@@ -48,4 +50,26 @@ public class AuthController {
 	public AuthResponse login(@Valid @RequestBody LoginRequest request) {
 		return authService.login(request);
 	}
+
+	@PostMapping("/request-password-reset")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void requestPasswordReset(@Valid @RequestBody PasswordResetEmail request) {
+		passwordReset.request(request.email());
+	}
+
+	@PostMapping("/reset-password")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void resetPassword(@Valid @RequestBody PasswordResetRequest request) {
+		passwordReset.reset(request.email(), request.code(), request.password());
+	}
+
+	public record PasswordResetEmail(@NotBlank(message = "Введите email") @Size(max = 100) String email) {}
+
+	public record PasswordResetRequest(
+			@NotBlank(message = "Введите email") @Size(max = 100) String email,
+			@NotBlank @Pattern(regexp = "^[0-9]{6}$", message = "Введите 6 цифр из письма") String code,
+			@NotBlank(message = "Введите пароль")
+			@Size(min = 8, max = 72, message = "Пароль: от 8 до 72 символов")
+			@Pattern(regexp = RegisterRequest.PASSWORD_FORMAT, message = "В пароле нужны и буквы, и цифры") String password
+	) {}
 }

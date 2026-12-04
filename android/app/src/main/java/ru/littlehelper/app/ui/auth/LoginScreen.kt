@@ -24,6 +24,7 @@ fun LoginScreen(
     onLoggedIn: () -> Unit,
     onRegisterClick: () -> Unit,
     onVerifyEmail: (String) -> Unit,
+    onForgotPassword: (String) -> Unit,
     viewModel: LoginViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -47,6 +48,7 @@ fun LoginScreen(
         onRegisterClick = onRegisterClick,
         onVerifyEmail = { onVerifyEmail(state.email) },
         onResendVerification = viewModel::resendVerification,
+        onForgotPassword = { onForgotPassword(state.email) },
     )
 }
 
@@ -59,6 +61,7 @@ fun LoginContent(
     onRegisterClick: () -> Unit,
     onVerifyEmail: () -> Unit = {},
     onResendVerification: () -> Unit = {},
+    onForgotPassword: () -> Unit = {},
 ) {
     AuthScaffold(title = "Вход") {
         AuthTextField(
@@ -83,6 +86,7 @@ fun LoginContent(
         AuthErrorText(state.formError)
         AuthPrimaryButton(text = "Войти", loading = state.loading, onClick = onSubmit)
         Spacer(Modifier.height(16.dp))
+        TextButton(onClick = onForgotPassword, enabled = !state.loading) { Text("Забыли пароль?") }
         TextButton(onClick = onVerifyEmail, enabled = !state.loading) { Text("Ввести код из письма") }
         if (state.verificationRequired) {
             TextButton(onClick = onResendVerification, enabled = !state.loading) { Text("Отправить письмо ещё раз") }

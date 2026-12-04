@@ -16,6 +16,7 @@ import kotlinx.coroutines.yield
 import ru.littlehelper.app.data.AppRepository
 import ru.littlehelper.app.ui.auth.LoginScreen
 import ru.littlehelper.app.ui.auth.RegisterScreen
+import ru.littlehelper.app.ui.auth.ResetPasswordScreen
 import ru.littlehelper.app.ui.auth.VerifyEmailScreen
 import ru.littlehelper.app.ui.connections.ConnectionsScreen
 import ru.littlehelper.app.ui.home.HomeScreen
@@ -27,6 +28,7 @@ object Routes {
     const val ROOT = "little-helper"
     const val VERIFY_EMAIL = "verify-email?email={email}"
     const val LOGIN = "login"
+    const val RESET_PASSWORD = "reset-password?email={email}"
     const val REGISTER = "register"
     const val HOME = "home"
     const val PROFILE = "profile"
@@ -71,6 +73,7 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
                 onLoggedIn = goHome,
                 onRegisterClick = { navController.navigate(Routes.REGISTER) },
                 onVerifyEmail = { email -> navController.navigate(verificationRoute(email)) },
+                onForgotPassword = { email -> navController.navigate("reset-password?email=${Uri.encode(email.trim())}") },
             )
         }
         composable(Routes.REGISTER) {
@@ -92,6 +95,15 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
             }),
         ) {
             VerifyEmailScreen(onVerified = goHome, onBack = goLogin)
+        }
+        composable(
+            Routes.RESET_PASSWORD,
+            arguments = listOf(navArgument("email") {
+                type = NavType.StringType
+                defaultValue = ""
+            }),
+        ) {
+            ResetPasswordScreen(onBack = goBack, onCompleted = goLogin)
         }
         composable(Routes.HOME) {
             HomeScreen(

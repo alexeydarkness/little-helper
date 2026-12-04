@@ -159,6 +159,15 @@ class AppRepository private constructor(context: Context) {
             .put("password", password), authenticated = false)
     }
 
+    suspend fun requestPasswordReset(email: String) {
+        request("POST", "/auth/request-password-reset", JSONObject().put("email", email.trim()), authenticated = false)
+    }
+
+    suspend fun resetPassword(email: String, code: String, password: String) {
+        val body = JSONObject().put("email", email.trim()).put("code", code).put("password", password)
+        request("POST", "/auth/reset-password", body, authenticated = false)
+    }
+
     suspend fun deleteAccount(password: String) {
         request("DELETE", "/users/me", JSONObject().put("password", password))
         logout()
@@ -174,11 +183,12 @@ class AppRepository private constructor(context: Context) {
 
     suspend fun profile(): UserProfile = parseProfile(JSONObject(request("GET", "/users/me")))
 
-    suspend fun updateProfile(profile: UserProfile): UserProfile {
+    suspend fun updateProfile(profile: UserProfile, currentPassword: String? = null): UserProfile {
         val body = JSONObject().put("username", profile.username.trim())
             .put("email", profile.email.trim()).put("fullName", profile.fullName.trim())
             .put("phone", profile.phone.trim().ifEmpty { null } ?: JSONObject.NULL)
             .put("avatarBase64", profile.avatarBase64)
+        currentPassword?.let { body.put("currentPassword", it) }
         profile.questionnaire?.let { questionnaire ->
             body.put("questionnaire", JSONObject().put("subjects", questionnaire.subjects.trim())
                 .put("experienceYears", questionnaire.experienceYears ?: JSONObject.NULL)

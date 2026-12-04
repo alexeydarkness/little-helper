@@ -14,6 +14,7 @@ import java.time.Instant;
 
 @Service
 public class JwtService {
+	public static final String SESSION_VERSION_CLAIM = "session_version";
 
 	private final JwtEncoder encoder;
 	private final Duration lifetime;
@@ -30,6 +31,7 @@ public class JwtService {
 				.issuedAt(now)
 				.expiresAt(now.plus(lifetime))
 				.claim("role", user.getRole().name())
+				.claim(SESSION_VERSION_CLAIM, user.getSessionVersion())
 				.build();
 		JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
 		return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();

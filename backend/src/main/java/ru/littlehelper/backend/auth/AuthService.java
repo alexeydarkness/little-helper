@@ -4,7 +4,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.annotation.Transactional;
 import ru.littlehelper.backend.common.ApiException;
 import ru.littlehelper.backend.user.ContactFormat;
 import ru.littlehelper.backend.user.User;
@@ -90,10 +89,10 @@ public class AuthService {
 		if (user.isEmailVerified() || expiresAt == null || !expiresAt.isAfter(Instant.now())) throw invalid;
 		if (shortCode) {
 			if (user.getVerificationSentAt() == null) throw invalid;
-			if (user.getVerificationAttempts() >= EmailVerification.MAX_ATTEMPTS) throw attemptsExhausted();
+			if (user.getVerificationAttempts() >= EmailCodeDelivery.MAX_ATTEMPTS) throw attemptsExhausted();
 			if (!verification.matches(user, code)) {
 				user.recordVerificationFailure();
-				if (user.getVerificationAttempts() >= EmailVerification.MAX_ATTEMPTS) throw attemptsExhausted();
+				if (user.getVerificationAttempts() >= EmailCodeDelivery.MAX_ATTEMPTS) throw attemptsExhausted();
 				throw invalid;
 			}
 		}
@@ -131,7 +130,7 @@ public class AuthService {
 		return new AuthResponse(jwtService.createToken(user), UserResponse.from(user));
 	}
 
-	private static boolean tooLongForBcrypt(String password) {
+	public static boolean tooLongForBcrypt(String password) {
 		return password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES;
 	}
 }

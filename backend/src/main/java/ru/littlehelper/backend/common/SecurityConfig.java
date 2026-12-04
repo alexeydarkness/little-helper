@@ -20,6 +20,7 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import ru.littlehelper.backend.auth.JwtService;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
@@ -67,7 +68,9 @@ public class SecurityConfig {
 		var decoder = NimbusJwtDecoder.withSecretKey(jwtSecretKey).macAlgorithm(MacAlgorithm.HS256).build();
 		decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(JwtValidators.createDefault(), jwt -> {
 			try {
-				if (users.existsByIdAndEmailVerifiedTrue(Long.valueOf(jwt.getSubject()))) {
+				String version = jwt.getClaimAsString(JwtService.SESSION_VERSION_CLAIM);
+				int sessionVersion = version == null ? 0 : Integer.parseInt(version);
+				if (users.existsByIdAndEmailVerifiedTrueAndSessionVersion(Long.valueOf(jwt.getSubject()), sessionVersion)) {
 					return OAuth2TokenValidatorResult.success();
 				}
 			} catch (NumberFormatException ignored) {

@@ -25,7 +25,8 @@ public record RegisterRequest(
 
 		@NotBlank(message = "Введите пароль")
 		@Size(min = 8, message = "Пароль: минимум 8 символов")
-		@Pattern(regexp = "^(?=.*\\p{L})(?=.*\\d).*$", message = "В пароле нужны и буквы, и цифры")
+		@Pattern(regexp = RegisterRequest.PASSWORD_FORMAT, message = "В пароле нужны и буквы, и цифры")
 		String password
 ) {
+	static final String PASSWORD_FORMAT = "^(?=.*\\p{L})(?=.*\\d).*$";
 }

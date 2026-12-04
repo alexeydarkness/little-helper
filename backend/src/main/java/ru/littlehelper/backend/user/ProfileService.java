@@ -1,9 +1,11 @@
 package ru.littlehelper.backend.user;
 
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.littlehelper.backend.common.ApiException;
+import ru.littlehelper.backend.auth.AuthService;
 import ru.littlehelper.backend.auth.EmailVerification;
 
 import javax.imageio.ImageIO;
@@ -17,10 +19,12 @@ public class ProfileService {
     private final UserRepository users;
 
     private final EmailVerification verification;
+    private final PasswordEncoder passwords;
 
-    public ProfileService(UserRepository users, EmailVerification verification) {
+    public ProfileService(UserRepository users, EmailVerification verification, PasswordEncoder passwords) {
         this.users = users;
         this.verification = verification;
+        this.passwords = passwords;
     }
 
     @Transactional
@@ -30,7 +34,16 @@ public class ProfileService {
         String username = request.username().trim();
         String email = ContactFormat.normalizeEmail(request.email());
         boolean emailChanged = !email.equals(user.getEmail());
-        if (emailChanged) email = ContactFormat.validatedEmail(request.email());
+        if (emailChanged) {
+            email = ContactFormat.validatedEmail(request.email());
+            String password = request.currentPassword();
+            if (password == null || password.isBlank()) {
+                throw ApiException.badRequest("Введите текущий пароль для смены почты");
+            }
+            if (AuthService.tooLongForBcrypt(password) || !passwords.matches(password, user.getPasswordHash())) {
+                throw ApiException.badRequest("Текущий пароль введён неверно");
+            }
+        }
         String phone = Objects.equals(request.phone(), user.getPhone())
                 ? user.getPhone() : ContactFormat.validatedPhone(request.phone());
         if (users.existsByUsernameIgnoreCaseAndIdNot(username, userId)) {

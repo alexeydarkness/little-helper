@@ -60,19 +60,19 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
         if (!mutableState.value.saving) mutableState.update { it.copy(draft = draft, error = null) }
     }
 
-    fun save() {
+    fun save(currentPassword: String) {
         val current = mutableState.value
         val draft = current.draft ?: return
         val original = current.profile ?: return
         if (current.saving) return
-        val emailError = if (draft.email.trim().equals(original.email, ignoreCase = true)) {
-            null
-        } else {
-            AuthValidation.email(draft.email)
-        }
+        val emailChanged = !draft.email.trim().equals(original.email, ignoreCase = true)
+        val emailError = if (emailChanged) AuthValidation.email(draft.email) else null
+        val passwordError = if (emailChanged && currentPassword.isBlank()) {
+            "Введите текущий пароль для смены почты"
+        } else null
         val phoneError = if (draft.phone.trim() == original.phone) null else AuthValidation.phone(draft.phone)
         val error = AuthValidation.username(draft.username) ?: AuthValidation.fullName(draft.fullName)
-            ?: emailError ?: phoneError
+            ?: emailError ?: passwordError ?: phoneError
         if (error != null) {
             mutableState.update { it.copy(error = error) }
             return
@@ -84,7 +84,7 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
         mutableState.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
             try {
-                val profile = repository.updateProfile(draft)
+                val profile = repository.updateProfile(draft, currentPassword.takeIf { emailChanged })
                 if (!profile.emailVerified) repository.logout()
                 mutableState.update {
                     it.copy(profile = profile, draft = profile, editing = false, saving = false,
