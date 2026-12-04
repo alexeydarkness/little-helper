@@ -36,13 +36,21 @@ data class ResetPasswordState(
     val busy: Boolean get() = requestingCode || savingPassword
 }
 
-class ResetPasswordViewModel(application: Application, savedState: SavedStateHandle) : AndroidViewModel(application) {
+class ResetPasswordViewModel(application: Application, private val savedState: SavedStateHandle) : AndroidViewModel(application) {
     private val repository = AppRepository.get(application)
-    private val mutableState = MutableStateFlow(ResetPasswordState(email = savedState.get<String>("email").orEmpty()))
+    private val mutableState = MutableStateFlow(ResetPasswordState(
+        email = savedState.get<String>("email").orEmpty(),
+        codeRequested = savedState.get<Boolean>("codeRequested") == true,
+        completed = savedState.get<Boolean>("completed") == true,
+    ))
     val state = mutableState.asStateFlow()
 
-    fun changeEmail(email: String) = mutableState.update {
-        if (it.busy) it else ResetPasswordState(email = email)
+    fun changeEmail(email: String) {
+        val current = mutableState.value
+        if (current.busy || current.completed || current.email == email) return
+        savedState["email"] = email
+        savedState["codeRequested"] = false
+        mutableState.value = ResetPasswordState(email = email)
     }
 
     fun changeCode(code: String) = mutableState.update {
@@ -70,6 +78,7 @@ class ResetPasswordViewModel(application: Application, savedState: SavedStateHan
         viewModelScope.launch {
             try {
                 repository.requestPasswordReset(current.email)
+                savedState["codeRequested"] = true
                 mutableState.update { it.copy(codeRequested = true, requestingCode = false) }
             } catch (error: CancellationException) {
                 throw error
@@ -99,6 +108,8 @@ class ResetPasswordViewModel(application: Application, savedState: SavedStateHan
         viewModelScope.launch {
             try {
                 repository.resetPassword(current.email, current.code, current.password)
+                savedState["codeRequested"] = false
+                savedState["completed"] = true
                 mutableState.value = ResetPasswordState(completed = true)
             } catch (error: CancellationException) {
                 throw error

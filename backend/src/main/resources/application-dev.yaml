@@ -4,6 +4,15 @@ spring:
     username: sa
     password: ""
 
+springdoc:
+  paths-to-match: /api/v1/**
+  default-produces-media-type: application/json
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+    disable-swagger-default-url: true
+
 app:
   email-verification:
     enabled: ${EMAIL_VERIFICATION_ENABLED:false}

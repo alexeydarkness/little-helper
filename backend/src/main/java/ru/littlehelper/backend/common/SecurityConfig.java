@@ -4,6 +4,8 @@ import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -32,13 +34,18 @@ public class SecurityConfig {
 	private static final int MIN_SECRET_BYTES = 32;
 
 	@Bean
-	SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+	SecurityFilterChain securityFilterChain(HttpSecurity http, Environment environment) throws Exception {
 		return http
 				.csrf(AbstractHttpConfigurer::disable)
 				.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-				.authorizeHttpRequests(a -> a
-						.requestMatchers("/api/v1/auth/**").permitAll()
-						.anyRequest().authenticated())
+				.authorizeHttpRequests(a -> {
+					a.requestMatchers("/api/v1/auth/**").permitAll();
+					if (environment.acceptsProfiles(Profiles.of("dev"))) {
+						a.requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs",
+								"/v3/api-docs.yaml", "/v3/api-docs/**").permitAll();
+					}
+					a.anyRequest().authenticated();
+				})
 				.oauth2ResourceServer(o -> o.jwt(jwt -> {
 				}))
 				.build();

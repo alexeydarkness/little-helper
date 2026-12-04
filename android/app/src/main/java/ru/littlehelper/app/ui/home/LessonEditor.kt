@@ -163,7 +163,7 @@ private fun TimeButton(label: String, time: LocalTime, enabled: Boolean, modifie
         TimePickerDialog(context, { _, hour, minute -> onSelected(LocalTime.of(hour, minute)) },
             time.hour, time.minute, true).show()
     }, enabled = enabled, modifier = modifier) {
-        Text("$label ${time.format(DateTimeFormatter.ofPattern("HH:mm"))}")
+        Text("$label $time")
     }
 }
 

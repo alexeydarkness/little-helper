@@ -1,5 +1,7 @@
 package ru.littlehelper.backend.auth;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -13,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/auth")
+@Tag(name = "Вход и регистрация")
 public class AuthController {
 
 	private final AuthService authService;
@@ -25,17 +28,21 @@ public class AuthController {
 
 	@PostMapping("/register")
 	@ResponseStatus(HttpStatus.CREATED)
+	@Operation(summary = "Создать аккаунт ученика или репетитора",
+			description = "Если включено подтверждение почты, сервер отправляет код и не выдаёт JWT до подтверждения.")
 	public AuthResponse register(@Valid @RequestBody RegisterRequest request) {
 		return authService.register(request);
 	}
 
 	@PostMapping("/verify-email")
+	@Operation(summary = "Подтвердить почту кодом и получить JWT")
 	public AuthResponse verifyEmail(@Valid @RequestBody VerificationRequest request) {
 		return authService.confirmEmail(request.email(), request.code());
 	}
 
 	@PostMapping("/resend-verification")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@Operation(summary = "Запросить новый код подтверждения с текущим паролем")
 	public void resendVerification(@Valid @RequestBody LoginRequest request) {
 		authService.resendVerification(request);
 	}
@@ -47,18 +54,23 @@ public class AuthController {
 	) {}
 
 	@PostMapping("/login")
+	@Operation(summary = "Войти и получить JWT")
 	public AuthResponse login(@Valid @RequestBody LoginRequest request) {
 		return authService.login(request);
 	}
 
 	@PostMapping("/request-password-reset")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@Operation(summary = "Запросить код восстановления пароля",
+			description = "Код отправляется на подтверждённую почту и действует 10 минут. Наличие аккаунта по ответу определить нельзя.")
 	public void requestPasswordReset(@Valid @RequestBody PasswordResetEmail request) {
 		passwordReset.request(request.email());
 	}
 
 	@PostMapping("/reset-password")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@Operation(summary = "Установить новый пароль по коду из письма",
+			description = "После смены пароля ранее выданные JWT перестают действовать.")
 	public void resetPassword(@Valid @RequestBody PasswordResetRequest request) {
 		passwordReset.reset(request.email(), request.code(), request.password());
 	}

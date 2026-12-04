@@ -36,7 +36,6 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
 private val weekdayFormat = DateTimeFormatter.ofPattern("EEEE", Locale.forLanguageTag("ru"))
 private val dateFormat = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguageTag("ru"))
 
@@ -210,6 +209,7 @@ internal fun scheduleEntries(lessons: List<Lesson>): List<ScheduleEntry> {
         addFreeUntil(lesson.startTime.toSecondOfDay() / 60)
         entries.add(ScheduleEntry(lesson.startTime, lesson.endTime, lesson))
         minute = lesson.endTime.toSecondOfDay() / 60
+        if (lesson.endTime.second != 0 || lesson.endTime.nano != 0) minute++
     }
     addFreeUntil(23 * 60 + 59)
     return entries
@@ -230,7 +230,7 @@ private fun DaySchedule(lessons: List<Lesson>, user: AppUser,
                 Card(onClick = { onFreeSlot(entry.start, entry.end) }, enabled = user.isTutor,
                     colors = CardDefaults.cardColors(containerColor = GreenSlot, contentColor = MaterialTheme.colorScheme.onSurface)) {
                     Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TimeLabel(entry.start.format(timeFormat))
+                        TimeLabel(entry.start.toString())
                         Text("Свободно", modifier = Modifier.weight(1f).padding(horizontal = 14.dp))
                         if (user.isTutor) Icon(Icons.Default.AddCircle, contentDescription = "Добавить занятие")
                     }
@@ -243,7 +243,7 @@ private fun DaySchedule(lessons: List<Lesson>, user: AppUser,
                         Box(Modifier.width(6.dp).fillMaxHeight().background(color))
                         Column(Modifier.weight(1f).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("${lesson.startTime.format(timeFormat)}–${lesson.endTime.format(timeFormat)}",
+                                Text("${lesson.startTime}–${lesson.endTime}",
                                     fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                                 if (user.isTutor) Icon(Icons.Default.Edit, contentDescription = "Редактировать занятие", modifier = Modifier.size(20.dp))
                             }
@@ -269,7 +269,7 @@ private fun TimeLabel(text: String) {
 private fun LessonDetails(lesson: Lesson, onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, title = { Text(lesson.subject) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("${lesson.startTime.format(timeFormat)}–${lesson.endTime.format(timeFormat)}")
+            Text("${lesson.startTime}–${lesson.endTime}")
             Text("Репетитор · ${lesson.tutorName}")
             Text("Домашнее задание", fontWeight = FontWeight.Bold)
             Text(lesson.homework.ifBlank { "Пока не задано" })

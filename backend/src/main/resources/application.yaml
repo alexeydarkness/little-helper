@@ -22,6 +22,12 @@ spring:
       ddl-auto: validate
     open-in-view: false
 
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
 app:
   email-verification:
     enabled: ${EMAIL_VERIFICATION_ENABLED:true}

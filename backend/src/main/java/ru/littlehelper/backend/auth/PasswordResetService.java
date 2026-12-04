@@ -40,6 +40,7 @@ class PasswordResetService {
     @Transactional
     public void request(String address) {
         String email = ContactFormat.validatedEmail(address);
+        codes.requireConfigured();
         User user = users.findByEmailForUpdate(email).filter(User::isEmailVerified).orElse(null);
         if (user == null) return;
 

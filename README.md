@@ -17,6 +17,18 @@ bash gradlew bootRun
 | Ученик | student@demo.test | Demo12345 |
 | Второй ученик | student2@demo.test | Demo12345 |
 
+## Swagger UI
+
+После запуска backend с профилем `dev` откройте [Swagger UI](http://localhost:8080/swagger-ui.html). Спецификация OpenAPI доступна в [JSON](http://localhost:8080/v3/api-docs) и [YAML](http://localhost:8080/v3/api-docs.yaml).
+
+Для демонстрации на защите используйте кнопки **Try it out** и **Execute** в каждом запросе.
+
+1. Выполните `POST /api/v1/auth/login` с адресом `tutor@demo.test` и паролем из таблицы.
+2. Скопируйте значение `token` из ответа и вставьте его в поле **Authorize**.
+3. Выполните `GET /api/v1/lessons` с сегодняшней датой сервера. В ответе будут демонстрационные занятия с участниками, заданиями и статусом оплаты.
+
+## Android
+
 Android-проект открывается из папки `android` в Android Studio. Нужны JDK 21 и Android SDK 36.1. Отладочная сборка использует адрес сервера `http://10.0.2.2:8080`, доступный из Android Emulator. Для физического телефона укажите адрес компьютера в локальной сети через параметр Gradle `apiBaseUrl`.
 
 ```bash

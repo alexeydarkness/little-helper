@@ -59,9 +59,18 @@ class EmailCodeDelivery {
                 hash(purpose, email, code).getBytes(StandardCharsets.US_ASCII));
     }
 
-    void send(String email, String subject, String text) {
+    void requireConfigured() {
+        mailClient();
+    }
+
+    private JavaMailSender mailClient() {
         JavaMailSender client = mail.getIfAvailable();
         if (client == null || sender.isBlank() || host.isBlank()) throw mailUnavailable();
+        return client;
+    }
+
+    void send(String email, String subject, String text) {
+        JavaMailSender client = mailClient();
         SimpleMailMessage message = new SimpleMailMessage();
         message.setFrom(sender);
         message.setTo(email);
