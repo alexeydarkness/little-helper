@@ -5,6 +5,10 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import ru.littlehelper.backend.auth.PasswordResetService;
+import ru.littlehelper.backend.auth.RegisterRequest;
 import jakarta.validation.constraints.NotBlank;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -33,12 +37,14 @@ public class UserController {
 	private final ProfileService profiles;
 	private final UserSearchService search;
 	private final AccountDeletion deletion;
+	private final PasswordResetService passwords;
 
-	public UserController(UserRepository users, ProfileService profiles, UserSearchService search, AccountDeletion deletion) {
+	public UserController(UserRepository users, ProfileService profiles, UserSearchService search, AccountDeletion deletion, PasswordResetService passwords) {
 		this.users = users;
 		this.profiles = profiles;
 		this.search = search;
 		this.deletion = deletion;
+		this.passwords = passwords;
 	}
 
 	@GetMapping("/search")
@@ -73,6 +79,16 @@ public class UserController {
 				.map(UserResponse::from)
 				.orElseThrow(() -> ApiException.unauthorized("Пользователь не найден"));
 	}
+
+	@PutMapping("/me/password")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	@Operation(summary = "Сменить пароль по текущему паролю и завершить сеансы")
+	public void changePassword(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody PasswordChange request) {
+		passwords.change(Long.valueOf(jwt.getSubject()), request.currentPassword(), request.newPassword());
+	}
+
+	public record PasswordChange(@NotBlank String currentPassword,
+			@NotBlank @Size(min = 8, max = 72) @Pattern(regexp = RegisterRequest.PASSWORD_FORMAT) String newPassword) {}
 
 	@DeleteMapping("/me")
 	@ResponseStatus(HttpStatus.NO_CONTENT)

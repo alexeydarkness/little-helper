@@ -39,11 +39,15 @@ import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.mockito.Mockito.clearInvocations;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = {
         "app.email-verification.enabled=true", "app.email-verification.from=sender@example.com",
+        "app.parental-consent.minimum-unassisted-age=18", "app.parental-consent.base-url=https://demo.example.com",
         "spring.mail.host=smtp.example.com",
         "spring.datasource.url=jdbc:h2:mem:account_lifecycle;MODE=PostgreSQL;DB_CLOSE_DELAY=-1"
 })
@@ -57,7 +61,152 @@ class AccountLifecycleApiTests {
     @Autowired JwtEncoder jwtEncoder;
     @Autowired PasswordEncoder passwords;
     @Autowired JdbcTemplate database;
+    @Autowired ParentalConsentService parentalConsent;
     @MockitoBean JavaMailSender mail;
+
+    @Test
+    void parentApprovalIsRequiredBeforeAccountCreationAndKeptAfterRegistration() throws Exception {
+        String child = "consent-child@example.com";
+        String parent = "consent-parent@example.com";
+        mvc.perform(get("/api/v1/auth/registration-policy")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.minimumUnassistedAge").value(18));
+        mvc.perform(registerMinor(child, 17, null)).andExpect(status().isForbidden());
+        assertThat(users.existsByEmail(child)).isFalse();
+        mvc.perform(askParent(child, child)).andExpect(status().isBadRequest());
+
+        String response = mvc.perform(askParent(child, parent)).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String ticket = JsonPath.read(response, "$.ticket");
+        var mailCapture = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mail).send(mailCapture.capture());
+        assertThat(mailCapture.getValue().getTo()).containsExactly(parent);
+        String[] parts = mailCapture.getValue().getText().split("\n\n");
+        assertThat(parts[0]).contains("https://demo.example.com/api/v1/auth/parental-consent/approve");
+        String code = parts[1];
+        assertThat(code).matches(ParentalConsentService.TOKEN_FORMAT).isNotEqualTo(ticket);
+        mvc.perform(askParent(child, parent)).andExpect(status().isTooManyRequests());
+        mvc.perform(statusOfConsent(ticket)).andExpect(status().isOk()).andExpect(jsonPath("$.approved").value(false));
+        mvc.perform(registerMinor(child, 17, ticket)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/auth/parental-consent/approve"))
+                .andExpect(status().isOk()).andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML));
+        mvc.perform(parentApproval(code, child, false)).andExpect(status().isBadRequest());
+        mvc.perform(parentApproval(code, "other-child@example.com", true)).andExpect(status().isBadRequest());
+        mvc.perform(statusOfConsent(ticket)).andExpect(jsonPath("$.approved").value(false));
+
+        mvc.perform(parentApproval(code, child, true)).andExpect(status().isOk());
+        mvc.perform(parentApproval(code, child, true)).andExpect(status().isBadRequest());
+        mvc.perform(statusOfConsent(ticket)).andExpect(jsonPath("$.approved").value(true));
+        mvc.perform(registerMinor(child, 16, ticket)).andExpect(status().isForbidden());
+        mvc.perform(registerMinor("other-child@example.com", 17, ticket)).andExpect(status().isForbidden());
+
+        mvc.perform(registerMinor(child, 17, ticket)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.token").doesNotExist());
+        mvc.perform(login(child, PASSWORD)).andExpect(status().isForbidden());
+        mvc.perform(statusOfConsent(ticket)).andExpect(status().isNotFound());
+        Long childId = users.findByEmail(child).orElseThrow().getId();
+        assertThat(database.queryForObject("""
+                SELECT count(*) FROM parental_consents
+                WHERE user_id = ? AND parent_email = ? AND approved_at IS NOT NULL
+                    AND notice_version = ? AND approval_hash IS NULL
+                """, Integer.class, childId, parent, ParentalConsentService.NOTICE_VERSION)).isEqualTo(1);
+        assertThat(database.queryForObject("SELECT registration_age FROM users WHERE id = ?", Integer.class, childId))
+                .isEqualTo(17);
+        database.update("UPDATE users SET email_verified = TRUE WHERE id = ?", childId);
+        clearInvocations(mail);
+        mvc.perform(requestReset(child)).andExpect(status().isNoContent());
+        String resetCode = resetCodeFromMail(parent);
+        String bearer = "Bearer " + jwtService.createToken(users.findById(childId).orElseThrow());
+        mvc.perform(changePassword(bearer, "WrongPassword")).andExpect(status().isBadRequest());
+        clearInvocations(mail);
+        mvc.perform(changePassword(bearer, PASSWORD)).andExpect(status().isNoContent());
+        var notification = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mail, timeout(5000)).send(notification.capture());
+        assertThat(notification.getValue().getTo()).containsExactly(parent);
+        assertThat(notification.getValue().getSubject()).contains("изменён");
+        mvc.perform(resetPassword(child, resetCode)).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/users/me").header("Authorization", bearer)).andExpect(status().isUnauthorized());
+        mvc.perform(login(child, "ChangedPass123")).andExpect(status().isOk());
+
+        database.update("UPDATE users SET birth_date = ? WHERE id = ?", birthDate(18), childId);
+        clearInvocations(mail);
+        mvc.perform(requestReset(child)).andExpect(status().isNoContent());
+        mvc.perform(resetPassword(child, resetCodeFromMail(child))).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void adultMustConsentAndReceivesPasswordChangeNotice() throws Exception {
+        String email = "adult-consent@example.com";
+        String body = registration("adult_consent", email);
+        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
+                .content(body.replace("true", "false"))).andExpect(status().isBadRequest());
+        assertThat(users.existsByEmail(email)).isFalse();
+        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
+                .content(body)).andExpect(status().isCreated());
+        assertThat(database.queryForObject("""
+                SELECT count(*) FROM users WHERE email = ? AND personal_consent_at IS NOT NULL
+                  AND personal_consent_version = 'personal-data-consent-v1'
+                """, Integer.class, email)).isEqualTo(1);
+        var verification = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mail).send(verification.capture());
+        var login = mvc.perform(verifyCode(email, verification.getValue().getText().split("\n\n")[1]))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        clearInvocations(mail);
+        mvc.perform(changePassword("Bearer " + JsonPath.read(login, "$.token"), PASSWORD)).andExpect(status().isNoContent());
+        var notice = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mail, timeout(5000)).send(notice.capture());
+        assertThat(notice.getValue().getTo()).containsExactly(email);
+        assertThat(notice.getValue().getSubject()).contains("изменён");
+    }
+
+    @Test
+    void expiredRequestsCannotApproveOrRegisterAndAreRemoved() throws Exception {
+        String child = "expired-child@example.com";
+        String parent = "expired-parent@example.com";
+        String response = mvc.perform(askParent(child, parent)).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String ticket = JsonPath.read(response, "$.ticket");
+        var capture = ArgumentCaptor.forClass(SimpleMailMessage.class);
+        verify(mail).send(capture.capture());
+        String code = capture.getValue().getText().split("\n\n")[1];
+
+        database.update("UPDATE parental_consents SET expires_at = ? WHERE parent_email = ?",
+                OffsetDateTime.now(ZoneOffset.UTC).minusMinutes(1), parent);
+        mvc.perform(parentApproval(code, child, true)).andExpect(status().isBadRequest());
+        mvc.perform(statusOfConsent(ticket)).andExpect(status().isNotFound());
+        mvc.perform(registerMinor(child, 17, ticket)).andExpect(status().isForbidden());
+        parentalConsent.deleteExpiredRequests();
+        assertThat(database.queryForObject("SELECT count(*) FROM parental_consents WHERE parent_email = ?", Integer.class, parent))
+                .isZero();
+    }
+
+    private MockHttpServletRequestBuilder askParent(String child, String parent) {
+        return post("/api/v1/auth/parental-consent/requests").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"birthDate":"%s","childEmail":"%s","parentEmail":"%s"}
+                        """.formatted(birthDate(17), child, parent));
+    }
+
+    private MockHttpServletRequestBuilder statusOfConsent(String ticket) {
+        return post("/api/v1/auth/parental-consent/status").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"ticket\":\"%s\"}".formatted(ticket));
+    }
+
+    private MockHttpServletRequestBuilder parentApproval(String code, String child, boolean accepted) {
+        return post("/api/v1/auth/parental-consent/approve").contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .param("code", code).param("childEmail", child).param("accepted", Boolean.toString(accepted));
+    }
+
+    private java.time.LocalDate birthDate(int age) {
+        return java.time.LocalDate.now(ZoneOffset.UTC).minusYears(age).minusDays(1);
+    }
+
+    private MockHttpServletRequestBuilder registerMinor(String child, int age, String ticket) {
+        String ticketJson = ticket == null ? "null" : "\"" + ticket + "\"";
+        return post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content("""
+                {"username":"minor_test","fullName":"Test User","role":"STUDENT","email":"%s","password":"%s",
+                 "birthDate":"%s","consentTicket":%s}
+                """.formatted(child, PASSWORD, birthDate(age), ticketJson));
+    }
 
     @Test
     void requiresEmailConfirmationAndConsumesTheCodeOnce() throws Exception {
@@ -258,6 +407,13 @@ class AccountLifecycleApiTests {
                 .content("{\"email\":\"%s\",\"code\":\"%s\"}".formatted(email, code));
     }
 
+    private MockHttpServletRequestBuilder changePassword(String bearer, String current) {
+        return put("/api/v1/users/me/password").header("Authorization", bearer)
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                        {"currentPassword":"%s","newPassword":"ChangedPass123"}
+                        """.formatted(current));
+    }
+
     private MockHttpServletRequestBuilder requestReset(String email) {
         return post("/api/v1/auth/request-password-reset").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"%s\"}".formatted(email));
@@ -284,7 +440,7 @@ class AccountLifecycleApiTests {
 
     private String registration(String username, String email) {
         return """
-                {"username":"%s","fullName":"Test User","role":"STUDENT","email":"%s","password":"%s"}
+                {"username":"%s","fullName":"Test User","role":"STUDENT","email":"%s","password":"%s","birthDate":"1990-01-01","personalDataConsent":true}
                 """.formatted(username, email, PASSWORD);
     }
 }

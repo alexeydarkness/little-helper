@@ -38,7 +38,7 @@ class AuthApiTests {
 	private ResultActions register(String username, String email, String password, String phone, String role) throws Exception {
 		String phoneJson = phone == null ? "null" : "\"" + phone + "\"";
 		String body = """
-				{"username":"%s","fullName":"Test User","phone":%s,"role":"%s","email":"%s","password":"%s"}
+				{"username":"%s","fullName":"Test User","phone":%s,"role":"%s","email":"%s","password":"%s","birthDate":"1990-01-01","personalDataConsent":true}
 				""".formatted(username, phoneJson, role, email, password);
 		return mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(body));
 	}
@@ -116,6 +116,18 @@ class AuthApiTests {
 				.andExpect(jsonPath("$.message").isNotEmpty());
 		register(name, email, "a1".repeat(40), null, "STUDENT").andExpect(status().isBadRequest());
 
+		assertThat(users.existsByEmail(email)).isFalse();
+	}
+
+	@Test
+	void birthDateIsRequiredForRegistrationThroughTheApi() throws Exception {
+		String name = uniqueName();
+		String email = name + "@test.com";
+		mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content("""
+				{"username":"%s","fullName":"Test User","role":"STUDENT","email":"%s","password":"%s"}
+				""".formatted(name, email, PASSWORD)))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.message").value(containsString("дату рождения")));
 		assertThat(users.existsByEmail(email)).isFalse();
 	}
 

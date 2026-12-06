@@ -22,13 +22,15 @@ public class AuthService {
 	private final PasswordEncoder passwordEncoder;
 	private final JwtService jwtService;
 	private final EmailVerification verification;
+	private final ParentalConsentService parentalConsent;
 
 	public AuthService(UserRepository users, PasswordEncoder passwordEncoder, JwtService jwtService,
-			EmailVerification verification) {
+			EmailVerification verification, ParentalConsentService parentalConsent) {
 		this.users = users;
 		this.passwordEncoder = passwordEncoder;
 		this.jwtService = jwtService;
 		this.verification = verification;
+		this.parentalConsent = parentalConsent;
 	}
 
 	@Transactional
@@ -39,7 +41,11 @@ public class AuthService {
 		String email = ContactFormat.validatedEmail(request.email());
 		String phone = ContactFormat.validatedPhone(request.phone());
 		String username = request.username().trim();
+		ParentalConsent consent = parentalConsent.approvalForRegistration(request.birthDate(), email, request.consentTicket());
 
+		if (consent == null && !Boolean.TRUE.equals(request.personalDataConsent())) {
+			throw ApiException.badRequest("Подтвердите согласие на обработку персональных данных");
+		}
 		if (users.existsByEmail(email)) {
 			throw ApiException.conflict("Пользователь с таким email уже существует");
 		}
@@ -53,14 +59,17 @@ public class AuthService {
 				passwordEncoder.encode(request.password()),
 				request.fullName().trim(),
 				phone,
-				request.role()
+				request.role(),
+				ParentalConsentService.registrationAge(request.birthDate())
 		);
+		user.recordRegistration(request.birthDate(), consent == null);
 		String code = verification.enabled() ? verification.issue(user) : null;
 		try {
 			users.saveAndFlush(user);
 		} catch (DataIntegrityViolationException e) {
 			throw ApiException.conflict("Пользователь с такими данными уже существует");
 		}
+		if (consent != null) consent.attachTo(user.getId());
 		if (code != null) {
 			verification.send(user, code);
 			return new AuthResponse(null, UserResponse.from(user));

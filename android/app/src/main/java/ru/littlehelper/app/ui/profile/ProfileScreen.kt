@@ -70,7 +70,7 @@ fun ProfileScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
                 }
             }, actions = {
-                if (state.profile != null && !state.editing) IconButton(onClick = viewModel::edit, enabled = !state.deletingAccount) {
+                if (state.profile != null && !state.editing) IconButton(onClick = viewModel::edit, enabled = !state.deletingAccount && !state.saving) {
                     Icon(Icons.Default.Edit, contentDescription = "Редактировать профиль")
                 }
             }, colors = TopAppBarDefaults.topAppBarColors(containerColor = GreenTopBar,
@@ -204,10 +204,25 @@ fun ProfileScreen(
                                 ProfileInfo("Цена за занятие", "${questionnaire.lessonPrice} ₽")
                             }
                         }
+                        var changePassword by remember { mutableStateOf(false) }
+                        if (changePassword) {
+                            var current by remember { mutableStateOf("") }
+                            var replacement by remember { mutableStateOf("") }
+                            PasswordField("Текущий пароль", current, !state.saving) { current = it }
+                            PasswordField("Новый пароль", replacement, !state.saving) { replacement = it }
+                            Text("После смены пароля войдите снова на всех устройствах.")
+                            Button(onClick = { viewModel.changePassword(current, replacement) },
+                                enabled = !state.saving && current.isNotBlank() && replacement.isNotBlank()) {
+                                Text("Сохранить пароль")
+                            }
+                            TextButton(onClick = { changePassword = false }, enabled = !state.saving) { Text("Отмена") }
+                        } else {
+                            OutlinedButton(onClick = { changePassword = true }) { Text("Сменить пароль") }
+                        }
                         TextButton(onClick = {
                             viewModel.clearDeletionError()
                             confirmDeletion = true
-                        }, enabled = !state.deletingAccount) {
+                        }, enabled = !state.deletingAccount && !state.saving) {
                             Text("Удалить аккаунт", color = MaterialTheme.colorScheme.error)
                         }
                     }
@@ -254,6 +269,13 @@ fun ProfileScreen(
             },
         )
     }
+}
+
+@Composable
+private fun PasswordField(label: String, value: String, enabled: Boolean, onChange: (String) -> Unit) {
+    OutlinedTextField(value = value, onValueChange = onChange, label = { Text(label) }, singleLine = true,
+        enabled = enabled, visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth())
 }
 
 @Composable

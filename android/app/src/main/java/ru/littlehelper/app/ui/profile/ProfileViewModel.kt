@@ -98,6 +98,26 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun changePassword(current: String, replacement: String) {
+        if (mutableState.value.saving) return
+        val error = AuthValidation.newPassword(replacement)
+        if (error != null) {
+            mutableState.update { it.copy(error = error) }
+            return
+        }
+        mutableState.update { it.copy(saving = true, error = null) }
+        viewModelScope.launch {
+            try {
+                repository.changePassword(current, replacement)
+                mutableState.update { it.copy(saving = false, sessionExpired = true) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                fail(error)
+            }
+        }
+    }
+
     fun clearDeletionError() = mutableState.update { it.copy(deletionError = null) }
 
     fun deleteAccount(password: String) {

@@ -137,11 +137,25 @@ class AppRepository private constructor(context: Context) {
         session.edit { putString("token", response.getString("token")) }
     }
 
+    suspend fun minimumUnassistedRegistrationAge(): Int =
+        JSONObject(request("GET", "/auth/registration-policy", authenticated = false)).getInt("minimumUnassistedAge")
+
+    suspend fun requestParentalConsent(birthDate: String, childEmail: String, parentEmail: String): String {
+        val body = JSONObject().put("birthDate", birthDate).put("childEmail", childEmail.trim()).put("parentEmail", parentEmail.trim())
+        return JSONObject(request("POST", "/auth/parental-consent/requests", body, authenticated = false)).getString("ticket")
+    }
+
+    suspend fun parentalConsentApproved(ticket: String): Boolean {
+        val body = JSONObject().put("ticket", ticket)
+        return JSONObject(request("POST", "/auth/parental-consent/status", body, authenticated = false)).getBoolean("approved")
+    }
+
     suspend fun register(username: String, fullName: String, phone: String, role: String,
-                         email: String, password: String): Boolean {
+                         email: String, password: String, birthDate: String, personalConsent: Boolean, consentTicket: String?): Boolean {
         val body = JSONObject().put("username", username.trim()).put("fullName", fullName.trim())
             .put("phone", phone.trim().ifEmpty { null } ?: JSONObject.NULL).put("role", role)
-            .put("email", email.trim()).put("password", password)
+            .put("email", email.trim()).put("password", password).put("birthDate", birthDate).put("personalDataConsent", personalConsent)
+        if (consentTicket != null) body.put("consentTicket", consentTicket)
         val response = JSONObject(request("POST", "/auth/register", body, authenticated = false))
         if (response.isNull("token")) return false
         session.edit { putString("token", response.getString("token")) }
@@ -166,6 +180,11 @@ class AppRepository private constructor(context: Context) {
     suspend fun resetPassword(email: String, code: String, password: String) {
         val body = JSONObject().put("email", email.trim()).put("code", code).put("password", password)
         request("POST", "/auth/reset-password", body, authenticated = false)
+    }
+
+    suspend fun changePassword(current: String, replacement: String) {
+        request("PUT", "/users/me/password", JSONObject().put("currentPassword", current).put("newPassword", replacement))
+        logout()
     }
 
     suspend fun deleteAccount(password: String) {

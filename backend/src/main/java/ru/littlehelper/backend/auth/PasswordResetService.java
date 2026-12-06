@@ -18,7 +18,7 @@ import ru.littlehelper.backend.user.UserRepository;
 import java.time.Instant;
 
 @Service
-class PasswordResetService {
+public class PasswordResetService {
     private static final Logger LOG = LoggerFactory.getLogger(PasswordResetService.class);
     private static final String PURPOSE = "password-reset";
 
@@ -27,10 +27,12 @@ class PasswordResetService {
     private final EmailCodeDelivery codes;
     private final ApplicationEventPublisher events;
     private final TaskExecutor executor;
+    private final ParentalConsentService consent;
 
     PasswordResetService(UserRepository users, PasswordEncoder passwords, EmailCodeDelivery codes,
-                         ApplicationEventPublisher events, @Qualifier("applicationTaskExecutor") TaskExecutor executor) {
+                         ParentalConsentService consent, ApplicationEventPublisher events, @Qualifier("applicationTaskExecutor") TaskExecutor executor) {
         this.users = users;
+        this.consent = consent;
         this.passwords = passwords;
         this.codes = codes;
         this.events = events;
@@ -55,7 +57,9 @@ class PasswordResetService {
             code = codes.newCode();
         } while (codes.matches(user.getPasswordResetHash(), PURPOSE, email, code));
         user.issuePasswordReset(codes.hash(PURPOSE, email, code), now.plus(EmailCodeDelivery.LIFETIME));
-        events.publishEvent(new ResetMail(email, code));
+        events.publishEvent(new PasswordMail(consent.passwordMailRecipient(user), "Код восстановления пароля Little Helper",
+                "Введите этот код в Little Helper для аккаунта " + email + ":\n\n" + code
+                + "\n\nКод действует 10 минут. Если вы не запрашивали восстановление, проигнорируйте письмо."));
     }
 
     @Transactional(noRollbackFor = ApiException.class)
@@ -74,23 +78,33 @@ class PasswordResetService {
         user.resetPassword(passwords.encode(password));
     }
 
+    @Transactional
+    public void change(Long id, String currentPassword, String newPassword) {
+        User user = users.findByIdForUpdate(id).orElseThrow(() -> ApiException.unauthorized("Войдите снова"));
+        if (AuthService.tooLongForBcrypt(currentPassword) || !passwords.matches(currentPassword, user.getPasswordHash())) {
+            throw ApiException.badRequest("Неверный текущий пароль");
+        }
+        if (AuthService.tooLongForBcrypt(newPassword)) throw ApiException.badRequest("Слишком длинный пароль");
+        user.resetPassword(passwords.encode(newPassword));
+        events.publishEvent(new PasswordMail(consent.passwordMailRecipient(user), "Пароль Little Helper изменён",
+                "Пароль аккаунта " + user.getEmail() + " изменён. Если это сделали не вы, восстановите пароль в приложении."));
+    }
+
     // Send after commit and off the request thread so SMTP does not reveal registered addresses by response time.
     @TransactionalEventListener
-    public void deliver(ResetMail mail) {
+    public void deliver(PasswordMail mail) {
         try {
             executor.execute(() -> {
                 try {
-                    codes.send(mail.email(), "Код восстановления пароля Little Helper",
-                            "Введите этот код в Little Helper:\n\n" + mail.code()
-                            + "\n\nКод действует 10 минут. Если вы не запрашивали смену пароля, проигнорируйте письмо.");
+                    codes.send(mail.email(), mail.subject(), mail.body());
                 } catch (ApiException failure) {
-                    LOG.warn("Password reset email could not be sent");
+                    LOG.warn("Password email could not be sent");
                 }
             });
         } catch (TaskRejectedException failure) {
-            LOG.warn("Password reset email could not be queued");
+            LOG.warn("Password email could not be queued");
         }
     }
 
-    private record ResetMail(String email, String code) {}
+    private record PasswordMail(String email, String subject, String body) {}
 }

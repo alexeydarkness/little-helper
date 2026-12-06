@@ -1,5 +1,7 @@
 package ru.littlehelper.backend.user;
 
+import java.time.LocalDate;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -39,6 +41,25 @@ public class User {
 
 	@Column(length = 30)
 	private String phone;
+
+	@Column(name = "registration_age")
+	private Integer registrationAge;
+	@Column(name = "birth_date")
+	private LocalDate birthDate;
+	@Column(name = "personal_consent_at")
+	private Instant personalConsentAt;
+	@Column(name = "personal_consent_version")
+	private String personalConsentVersion;
+
+	public void recordRegistration(LocalDate birthDate, boolean personalConsent) {
+		this.birthDate = birthDate;
+		if (personalConsent) {
+			personalConsentAt = Instant.now();
+			personalConsentVersion = "personal-data-consent-v1";
+		}
+	}
+
+	public LocalDate getBirthDate() { return birthDate; }
 
 	@Column(name = "avatar_base64", columnDefinition = "text")
 	private String avatarBase64;
@@ -101,6 +122,11 @@ public class User {
 	}
 
 	public User(String username, String email, String passwordHash, String fullName, String phone, Role role) {
+		this(username, email, passwordHash, fullName, phone, role, null);
+	}
+
+	public User(String username, String email, String passwordHash, String fullName, String phone, Role role,
+				Integer registrationAge) {
 		this.username = username;
 		this.usernameKey = username.toLowerCase(Locale.ROOT);
 		this.email = email;
@@ -108,6 +134,7 @@ public class User {
 		this.fullName = fullName;
 		this.phone = phone;
 		this.role = role;
+		this.registrationAge = registrationAge;
 	}
 
 	public Long getId() {

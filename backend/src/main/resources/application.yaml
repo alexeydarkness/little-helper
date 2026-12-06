@@ -29,6 +29,9 @@ springdoc:
     enabled: false
 
 app:
+  parental-consent:
+    minimum-unassisted-age: ${PARENTAL_CONSENT_AGE:18}
+    base-url: ${PARENTAL_CONSENT_BASE_URL:}
   email-verification:
     enabled: ${EMAIL_VERIFICATION_ENABLED:true}
     from: ${SMTP_FROM:}

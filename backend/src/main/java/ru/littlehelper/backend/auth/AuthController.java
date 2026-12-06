@@ -29,7 +29,8 @@ public class AuthController {
 	@PostMapping("/register")
 	@ResponseStatus(HttpStatus.CREATED)
 	@Operation(summary = "Создать аккаунт ученика или репетитора",
-			description = "Если включено подтверждение почты, сервер отправляет код и не выдаёт JWT до подтверждения.")
+			description = "Для возраста ниже порога из registration-policy нужен подтверждённый consentTicket. "
+					+ "Если включено подтверждение почты пользователя, JWT выдаётся после проверки кода.")
 	public AuthResponse register(@Valid @RequestBody RegisterRequest request) {
 		return authService.register(request);
 	}
@@ -62,7 +63,7 @@ public class AuthController {
 	@PostMapping("/request-password-reset")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	@Operation(summary = "Запросить код восстановления пароля",
-			description = "Код отправляется на подтверждённую почту и действует 10 минут. Наличие аккаунта по ответу определить нельзя.")
+			description = "Укажите email аккаунта. Код действует 10 минут. Для ребёнка письмо получает родитель. Наличие аккаунта по ответу определить нельзя.")
 	public void requestPasswordReset(@Valid @RequestBody PasswordResetEmail request) {
 		passwordReset.request(request.email());
 	}

@@ -137,13 +137,14 @@ fun ResetPasswordScreen(
             AuthTextField(
                 value = state.email,
                 onValueChange = viewModel::changeEmail,
-                label = "Email",
+                label = "Email аккаунта",
                 icon = Icons.Filled.Email,
                 error = null,
                 keyboardType = KeyboardType.Email,
             )
+            Text("Для детского аккаунта укажите email ребёнка. Код придёт на почту родителя.")
             if (state.codeRequested) {
-                Text("Если этот адрес привязан к аккаунту с подтверждённой почтой, мы отправим код. Он действует 10 минут.")
+                Text("Если аккаунт с подтверждённой почтой найден, код отправлен. Он действует 10 минут.")
                 AuthTextField(
                     value = state.code,
                     onValueChange = viewModel::changeCode,
