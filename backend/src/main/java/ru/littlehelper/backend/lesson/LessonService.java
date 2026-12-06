@@ -3,22 +3,27 @@ package ru.littlehelper.backend.lesson;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.littlehelper.backend.common.ApiException;
+import ru.littlehelper.backend.connection.ConnectionService;
 import ru.littlehelper.backend.user.Role;
 import ru.littlehelper.backend.user.User;
 import ru.littlehelper.backend.user.UserRepository;
 
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 
 @Service
 @Transactional(readOnly = true)
 public class LessonService {
     private final LessonRepository lessons;
     private final UserRepository users;
+    private final ConnectionService connections;
 
-    public LessonService(LessonRepository lessons, UserRepository users) {
+    public LessonService(LessonRepository lessons, UserRepository users, ConnectionService connections) {
         this.lessons = lessons;
         this.users = users;
+        this.connections = connections;
     }
 
     public List<LessonResponse> schedule(Long userId, LocalDate date) {
@@ -26,13 +31,15 @@ public class LessonService {
         return lessons.findSchedule(userId, date).stream().map(LessonResponse::from).toList();
     }
 
-    public record Participant(Long id, String fullName, String username) {
+    public record Participant(Long id, String fullName, String username, boolean connected) {
     }
 
     public List<Participant> students(Long userId) {
         requireTutor(user(userId));
-        return users.findByRoleOrderByFullNameAsc(Role.STUDENT).stream()
-                .map(u -> new Participant(u.getId(), u.getFullName(), u.getUsername())).toList();
+        Set<Long> ownStudents = Set.copyOf(connections.acceptedStudentIds(userId));
+        return users.findByRoleAndEmailVerifiedTrueOrderByFullNameAsc(Role.STUDENT).stream()
+                .map(u -> new Participant(u.getId(), u.getFullName(), u.getUsername(), ownStudents.contains(u.getId())))
+                .sorted(Comparator.comparing(Participant::connected).reversed()).toList();
     }
 
     @Transactional
@@ -63,7 +70,7 @@ public class LessonService {
         }
         User student = users.findByIdForUpdate(request.studentId())
                 .orElseThrow(() -> ApiException.badRequest("Ученик не найден"));
-        if (student.getRole() != Role.STUDENT) {
+        if (student.getRole() != Role.STUDENT || !student.isEmailVerified()) {
             throw ApiException.badRequest("Выберите пользователя с ролью ученика");
         }
         if (lessons.overlaps(tutor.getId(), student.getId(), request.date(),

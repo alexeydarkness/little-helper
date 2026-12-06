@@ -102,12 +102,14 @@ fun AuthTextField(
     keyboardType: KeyboardType = KeyboardType.Text,
     imeAction: ImeAction = ImeAction.Next,
     isPassword: Boolean = false,
+    placeholder: String? = null,
 ) {
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
+        placeholder = placeholder?.let { { Text(it) } },
         leadingIcon = { Icon(icon, contentDescription = null) },
         trailingIcon = if (isPassword) {
             {

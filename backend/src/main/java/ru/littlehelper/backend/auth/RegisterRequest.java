@@ -1,6 +1,6 @@
 package ru.littlehelper.backend.auth;
 
-import jakarta.validation.constraints.Email;
+import java.time.LocalDate;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -16,20 +16,26 @@ public record RegisterRequest(
 		@Size(max = 100, message = "Слишком длинное имя")
 		String fullName,
 
-		@Pattern(regexp = "^(?=(?:\\D*\\d){10,15}\\D*$)[+0-9()\\s-]+$", message = "Некорректный номер телефона")
 		String phone,
 
 		@NotNull(message = "Выберите роль")
 		Role role,
 
 		@NotBlank(message = "Введите email")
-		@Email(message = "Некорректный email")
-		@Size(max = 100, message = "Слишком длинный email")
 		String email,
 
 		@NotBlank(message = "Введите пароль")
 		@Size(min = 8, message = "Пароль: минимум 8 символов")
-		@Pattern(regexp = "^(?=.*\\p{L})(?=.*\\d).*$", message = "В пароле нужны и буквы, и цифры")
-		String password
+		@Pattern(regexp = RegisterRequest.PASSWORD_FORMAT, message = "В пароле нужны и буквы, и цифры")
+		String password,
+
+		@NotNull(message = "Укажите дату рождения")
+		LocalDate birthDate,
+
+		Boolean personalDataConsent,
+
+		@Pattern(regexp = ParentalConsentService.TOKEN_FORMAT, message = "Запрос подтверждения недействителен")
+		String consentTicket
 ) {
+	public static final String PASSWORD_FORMAT = "^(?=.*\\p{L})(?=.*\\d).*$";
 }

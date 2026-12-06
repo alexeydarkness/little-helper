@@ -35,6 +35,10 @@ public class Lesson {
     private String comment;
     @Column(nullable = false)
     private boolean paid;
+    @Column(name = "lesson_grade")
+    private Integer lessonGrade;
+    @Column(name = "homework_grade")
+    private Integer homeworkGrade;
 
     protected Lesson() {
     }
@@ -45,6 +49,13 @@ public class Lesson {
     }
 
     public void update(User student, LessonRequest request) {
+        if (request.grades() != null) {
+            lessonGrade = request.grades().lesson();
+            homeworkGrade = request.grades().homework();
+        } else if (this.student != null && !this.student.getId().equals(student.getId())) {
+            lessonGrade = null;
+            homeworkGrade = null;
+        }
         this.student = student;
         subject = request.subject().trim();
         date = request.date();
@@ -65,4 +76,5 @@ public class Lesson {
     public String getHomework() { return homework; }
     public String getComment() { return comment; }
     public boolean isPaid() { return paid; }
+    public LessonGrades getGrades() { return new LessonGrades(lessonGrade, homeworkGrade); }
 }

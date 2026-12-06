@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,6 +23,8 @@ import ru.littlehelper.app.ui.theme.LittleHelperTheme
 fun LoginScreen(
     onLoggedIn: () -> Unit,
     onRegisterClick: () -> Unit,
+    onVerifyEmail: (String) -> Unit,
+    onForgotPassword: (String) -> Unit,
     viewModel: LoginViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -29,12 +33,22 @@ fun LoginScreen(
         if (state.success) onLoggedIn()
     }
 
+    LaunchedEffect(state.verificationSentTo) {
+        state.verificationSentTo?.let { email ->
+            viewModel.verificationScreenOpened()
+            onVerifyEmail(email)
+        }
+    }
+
     LoginContent(
         state = state,
         onEmailChange = viewModel::onEmailChange,
         onPasswordChange = viewModel::onPasswordChange,
         onSubmit = viewModel::submit,
         onRegisterClick = onRegisterClick,
+        onVerifyEmail = { onVerifyEmail(state.email) },
+        onResendVerification = viewModel::resendVerification,
+        onForgotPassword = { onForgotPassword(state.email) },
     )
 }
 
@@ -45,6 +59,9 @@ fun LoginContent(
     onPasswordChange: (String) -> Unit,
     onSubmit: () -> Unit,
     onRegisterClick: () -> Unit,
+    onVerifyEmail: () -> Unit = {},
+    onResendVerification: () -> Unit = {},
+    onForgotPassword: () -> Unit = {},
 ) {
     AuthScaffold(title = "Вход") {
         AuthTextField(
@@ -69,6 +86,11 @@ fun LoginContent(
         AuthErrorText(state.formError)
         AuthPrimaryButton(text = "Войти", loading = state.loading, onClick = onSubmit)
         Spacer(Modifier.height(16.dp))
+        TextButton(onClick = onForgotPassword, enabled = !state.loading) { Text("Забыли пароль?") }
+        TextButton(onClick = onVerifyEmail, enabled = !state.loading) { Text("Ввести код из письма") }
+        if (state.verificationRequired) {
+            TextButton(onClick = onResendVerification, enabled = !state.loading) { Text("Отправить письмо ещё раз") }
+        }
         AuthSwitchLink(prefix = "Нет аккаунта?", action = "Зарегистрироваться", onClick = onRegisterClick)
     }
 }

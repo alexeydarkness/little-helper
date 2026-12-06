@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -93,6 +94,46 @@ class ShopApiTests {
     }
 
     @Test
+    void appliesOnlyOwnedAppearanceAndSavesFrameAndBackgroundIndependently() throws Exception {
+        User buyer = account(1500);
+        User other = account(1500);
+        mvc.perform(put("/api/v1/shop/appearance").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"itemId\":\"frame_default\"}"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(applyAppearance(buyer, "frame_gold")).andExpect(status().isForbidden());
+
+        mvc.perform(purchase(buyer, "frame_gold")).andExpect(status().isOk());
+        mvc.perform(purchase(buyer, "bg_ocean")).andExpect(status().isOk());
+        mvc.perform(applyAppearance(buyer, "frame_gold"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].active").value(false))
+                .andExpect(jsonPath("$.items[1].active").value(true))
+                .andExpect(jsonPath("$.items[3].active").value(true))
+                .andExpect(jsonPath("$.balance").value(400));
+        mvc.perform(applyAppearance(buyer, "bg_ocean"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[1].active").value(true))
+                .andExpect(jsonPath("$.items[3].active").value(false))
+                .andExpect(jsonPath("$.items[5].active").value(true))
+                .andExpect(jsonPath("$.balance").value(400));
+
+        mvc.perform(get("/api/v1/users/me").header("Authorization", bearer(buyer)))
+                .andExpect(jsonPath("$.activeFrameId").value("frame_gold"))
+                .andExpect(jsonPath("$.activeBackgroundId").value("bg_ocean"));
+        mvc.perform(get("/api/v1/users/me").header("Authorization", bearer(other)))
+                .andExpect(jsonPath("$.activeFrameId").value("frame_default"))
+                .andExpect(jsonPath("$.activeBackgroundId").value("bg_default"));
+
+        mvc.perform(applyAppearance(buyer, "frame_default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].active").value(true))
+                .andExpect(jsonPath("$.items[1].active").value(false))
+                .andExpect(jsonPath("$.items[5].active").value(true))
+                .andExpect(jsonPath("$.balance").value(400));
+        assertThat(purchases.findOwnedItemIds(buyer.getId())).containsExactlyInAnyOrder("frame_gold", "bg_ocean");
+    }
+
+    @Test
     void simultaneousIdenticalPurchasesChargeOnce() throws Exception {
         User buyer = account(1200);
         assertThat(concurrentStatuses(buyer, "frame_gold", "frame_gold")).containsExactly(200, 200);
@@ -135,6 +176,11 @@ class ShopApiTests {
 
     private MockHttpServletRequestBuilder purchase(User user, String itemId) {
         return post("/api/v1/shop/purchases").header("Authorization", bearer(user))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"itemId\":\"%s\"}".formatted(itemId));
+    }
+
+    private MockHttpServletRequestBuilder applyAppearance(User user, String itemId) {
+        return put("/api/v1/shop/appearance").header("Authorization", bearer(user))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"itemId\":\"%s\"}".formatted(itemId));
     }
 

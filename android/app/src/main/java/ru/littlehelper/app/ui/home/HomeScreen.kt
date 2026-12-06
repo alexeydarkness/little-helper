@@ -30,17 +30,18 @@ import ru.littlehelper.app.data.Lesson
 import ru.littlehelper.app.ui.common.Logo
 import ru.littlehelper.app.ui.theme.GreenSlot
 import ru.littlehelper.app.ui.theme.GreenTopBar
+import ru.littlehelper.app.ui.theme.scheduleBackground
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
 private val weekdayFormat = DateTimeFormatter.ofPattern("EEEE", Locale.forLanguageTag("ru"))
 private val dateFormat = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguageTag("ru"))
 
 @Composable
 fun HomeScreen(onLogout: () -> Unit, onProfile: () -> Unit, onSearch: (Boolean) -> Unit, onShop: () -> Unit,
+               onConnections: (Boolean) -> Unit,
                viewModel: HomeViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.sessionExpired) {
@@ -55,7 +56,7 @@ fun HomeScreen(onLogout: () -> Unit, onProfile: () -> Unit, onSearch: (Boolean) 
         onDispose { lifecycle.removeObserver(observer) }
     }
     HomeContent(state, viewModel::selectDate, viewModel::refresh, viewModel::openFreeSlot,
-        viewModel::openLesson, onLogout, onProfile, onSearch, onShop)
+        viewModel::openLesson, onLogout, onProfile, onSearch, onShop, onConnections)
     state.editor?.let { draft ->
         LessonEditor(draft, state.students, state.saving, state.editorError,
             viewModel::changeDraft, viewModel::save, viewModel::delete, viewModel::closeDialog)
@@ -77,11 +78,18 @@ fun HomeContent(
     onProfile: () -> Unit,
     onSearch: (Boolean) -> Unit,
     onShop: () -> Unit,
+    onConnections: (Boolean) -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     var calendarOpen by remember { mutableStateOf(false) }
     val activity = LocalContext.current as? Activity
+    val backgroundId = state.user?.activeBackgroundId
+    val darkBackground = backgroundId == "bg_dark"
+    val background = scheduleBackground(backgroundId)
+    val foreground = if (darkBackground) Color(0xFFF1F6F4) else MaterialTheme.colorScheme.onBackground
     Scaffold(
+        containerColor = background,
+        contentColor = foreground,
         topBar = {
             CenterAlignedTopAppBar(
                 title = { Text("Little helper") },
@@ -108,6 +116,12 @@ fun HomeContent(
                                 }, onClick = {
                                     menuOpen = false
                                     onSearch(user.isTutor)
+                                })
+                                DropdownMenuItem(text = {
+                                    Text(if (user.isTutor) "Заявки и мои ученики" else "Заявки и мои репетиторы")
+                                }, onClick = {
+                                    menuOpen = false
+                                    onConnections(user.isTutor)
                                 })
                             }
                             DropdownMenuItem(text = { Text("Обновить") }, onClick = {
@@ -156,12 +170,14 @@ fun HomeContent(
             }
             when {
                 state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+                    CircularProgressIndicator(color = if (darkBackground) foreground else MaterialTheme.colorScheme.primary)
                 }
                 state.error != null -> Column(Modifier.fillMaxWidth().padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(state.error, color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = onRefresh) { Text("Повторить") }
+                    Text(state.error, color = if (darkBackground) Color(0xFFFFB4AB) else MaterialTheme.colorScheme.error)
+                    TextButton(onClick = onRefresh) {
+                        Text("Повторить", color = if (darkBackground) foreground else Color.Unspecified)
+                    }
                 }
                 state.user != null -> key(state.date) {
                     DaySchedule(state.lessons, state.user, onFreeSlot, onLesson)
@@ -193,6 +209,7 @@ internal fun scheduleEntries(lessons: List<Lesson>): List<ScheduleEntry> {
         addFreeUntil(lesson.startTime.toSecondOfDay() / 60)
         entries.add(ScheduleEntry(lesson.startTime, lesson.endTime, lesson))
         minute = lesson.endTime.toSecondOfDay() / 60
+        if (lesson.endTime.second != 0 || lesson.endTime.nano != 0) minute++
     }
     addFreeUntil(23 * 60 + 59)
     return entries
@@ -211,9 +228,9 @@ private fun DaySchedule(lessons: List<Lesson>, user: AppUser,
             val lesson = entry.lesson
             if (lesson == null) {
                 Card(onClick = { onFreeSlot(entry.start, entry.end) }, enabled = user.isTutor,
-                    colors = CardDefaults.cardColors(containerColor = GreenSlot)) {
+                    colors = CardDefaults.cardColors(containerColor = GreenSlot, contentColor = MaterialTheme.colorScheme.onSurface)) {
                     Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TimeLabel(entry.start.format(timeFormat))
+                        TimeLabel(entry.start.toString())
                         Text("Свободно", modifier = Modifier.weight(1f).padding(horizontal = 14.dp))
                         if (user.isTutor) Icon(Icons.Default.AddCircle, contentDescription = "Добавить занятие")
                     }
@@ -226,7 +243,7 @@ private fun DaySchedule(lessons: List<Lesson>, user: AppUser,
                         Box(Modifier.width(6.dp).fillMaxHeight().background(color))
                         Column(Modifier.weight(1f).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("${lesson.startTime.format(timeFormat)}–${lesson.endTime.format(timeFormat)}",
+                                Text("${lesson.startTime}–${lesson.endTime}",
                                     fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                                 if (user.isTutor) Icon(Icons.Default.Edit, contentDescription = "Редактировать занятие", modifier = Modifier.size(20.dp))
                             }
@@ -252,10 +269,12 @@ private fun TimeLabel(text: String) {
 private fun LessonDetails(lesson: Lesson, onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, title = { Text(lesson.subject) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("${lesson.startTime.format(timeFormat)}–${lesson.endTime.format(timeFormat)}")
+            Text("${lesson.startTime}–${lesson.endTime}")
             Text("Репетитор · ${lesson.tutorName}")
             Text("Домашнее задание", fontWeight = FontWeight.Bold)
             Text(lesson.homework.ifBlank { "Пока не задано" })
+            lesson.grades.homework?.let { Text("Оценка за ДЗ: $it из 5") }
+            lesson.grades.lesson?.let { Text("Оценка за занятие: $it из 5") }
             if (lesson.comment.isNotBlank()) {
                 Text("Комментарий репетитора", fontWeight = FontWeight.Bold)
                 Text(lesson.comment)

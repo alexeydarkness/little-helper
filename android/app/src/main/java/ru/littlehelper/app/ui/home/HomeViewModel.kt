@@ -53,9 +53,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         loadJob = viewModelScope.launch {
             try {
                 val user = repository.currentUser()
+                mutableState.update { it.copy(user = user) }
                 val students = if (user.isTutor) repository.students() else emptyList()
                 val lessons = repository.lessons(date)
-                mutableState.update { it.copy(user = user, students = students, lessons = lessons, loading = false) }
+                mutableState.update { it.copy(students = students, lessons = lessons, loading = false) }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -74,7 +75,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun openLesson(lesson: Lesson) {
         if (mutableState.value.user?.isTutor == true) {
             mutableState.update { it.copy(editor = LessonDraft(lesson.id, lesson.studentId, lesson.subject,
-                lesson.date, lesson.startTime, lesson.endTime, lesson.homework, lesson.comment, lesson.paid),
+                lesson.date, lesson.startTime, lesson.endTime, lesson.homework, lesson.comment, lesson.paid, lesson.grades),
                 editorError = null) }
         } else {
             mutableState.update { it.copy(details = lesson) }

@@ -33,6 +33,16 @@ class ScheduleTimelineTest {
     }
 
     @Test
+    fun freeSlotsExcludePartialMinutesOccupiedByLessons() {
+        val lesson = lesson(1, "10:00:15", "10:01:00.500")
+        val entries = scheduleEntries(listOf(lesson))
+        val index = entries.indexOfFirst { it.lesson == lesson }
+
+        assertEquals(LocalTime.of(10, 0), entries[index - 1].end)
+        assertEquals(LocalTime.of(10, 2), entries[index + 1].start)
+    }
+
+    @Test
     fun emptyDayHasOnlyPositiveFreeIntervals() {
         val entries = scheduleEntries(emptyList())
         assertEquals(LocalTime.MIDNIGHT, entries.first().start)

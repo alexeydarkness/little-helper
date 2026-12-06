@@ -1,5 +1,6 @@
 package ru.littlehelper.backend.lesson;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -16,6 +17,11 @@ public record LessonRequest(
         @NotNull(message = "Укажите конец занятия") LocalTime endTime,
         @Size(max = 2000, message = "Домашнее задание: максимум 2000 символов") String homework,
         @Size(max = 2000, message = "Комментарий: максимум 2000 символов") String comment,
-        boolean paid
+        boolean paid,
+        @Valid LessonGrades grades
 ) {
+    public LessonRequest(Long studentId, String subject, LocalDate date, LocalTime startTime,
+                         LocalTime endTime, String homework, String comment, boolean paid) {
+        this(studentId, subject, date, startTime, endTime, homework, comment, paid, null);
+    }
 }

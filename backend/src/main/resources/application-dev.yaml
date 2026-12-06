@@ -4,6 +4,19 @@ spring:
     username: sa
     password: ""
 
+springdoc:
+  paths-to-match: /api/v1/**
+  default-produces-media-type: application/json
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+    disable-swagger-default-url: true
+
 app:
+  parental-consent:
+    base-url: ${PARENTAL_CONSENT_BASE_URL:http://localhost:8080}
+  email-verification:
+    enabled: ${EMAIL_VERIFICATION_ENABLED:false}
   jwt:
     secret: dev-only-secret-do-not-use-on-server-0123456789

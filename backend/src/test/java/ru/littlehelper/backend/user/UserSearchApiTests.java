@@ -4,13 +4,18 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
 import ru.littlehelper.backend.auth.JwtService;
 
 import java.util.UUID;
 
+import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -66,6 +71,64 @@ class UserSearchApiTests {
                 .andExpect(status().isBadRequest());
         mvc.perform(search(tutor, " @ x ")).andExpect(status().isBadRequest());
         mvc.perform(search(tutor, "a".repeat(101))).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @Transactional
+    void listsOptedInStudentsForTutorsAndKeepsThePreferenceAcrossLegacyProfileEdits() throws Exception {
+        String term = uniqueTerm();
+        User tutor = account(term + "t", "Tutor", Role.TUTOR);
+        User student = account(term + "s", "Student", Role.STUDENT);
+        account(term + "other", "Other student", Role.STUDENT);
+
+        mvc.perform(get("/api/v1/users/students")).andExpect(status().isUnauthorized());
+        mvc.perform(directory(student, 0)).andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/users/directory")
+                        .header("Authorization", "Bearer " + tokens.createToken(student)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isNotEmpty())
+                .andExpect(jsonPath("$.items[*].role", everyItem(is("TUTOR"))));
+
+        mvc.perform(directory(tutor, -1)).andExpect(status().isBadRequest());
+        mvc.perform(directory(tutor, 0)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(0));
+
+        String profile = "{\"username\":\"%s\",\"email\":\"%s\",\"fullName\":\"Student\""
+                .formatted(student.getUsername(), student.getEmail());
+        String bearer = "Bearer " + tokens.createToken(student);
+        mvc.perform(put("/api/v1/users/me").header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON).content(profile + ",\"lookingForTutor\":true}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.lookingForTutor").value(true));
+        mvc.perform(put("/api/v1/users/me").header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON).content(profile + "}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.lookingForTutor").value(true));
+
+        mvc.perform(directory(tutor, 0)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(student.getId()))
+                .andExpect(jsonPath("$.items[0].email").doesNotExist())
+                .andExpect(jsonPath("$.items[0].phone").doesNotExist())
+                .andExpect(jsonPath("$.hasNext").value(false));
+
+        for (int index = 1; index <= 20; index++) {
+            User listed = account(term + "s" + index, "Student " + index, Role.STUDENT);
+            listed.updateTutorSearchPreference(true);
+        }
+        mvc.perform(directory(tutor, 0)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(20)).andExpect(jsonPath("$.hasNext").value(true));
+        mvc.perform(directory(tutor, 1)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1)).andExpect(jsonPath("$.hasNext").value(false));
+
+        mvc.perform(put("/api/v1/users/me").header("Authorization", bearer)
+                        .contentType(MediaType.APPLICATION_JSON).content(profile + ",\"lookingForTutor\":false}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.lookingForTutor").value(false));
+        mvc.perform(directory(tutor, 0)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(20)).andExpect(jsonPath("$.hasNext").value(false));
+    }
+
+    private MockHttpServletRequestBuilder directory(User user, int page) {
+        return get("/api/v1/users/students").param("page", String.valueOf(page))
+                .header("Authorization", "Bearer " + tokens.createToken(user));
     }
 
     private MockHttpServletRequestBuilder search(User user, String term) {

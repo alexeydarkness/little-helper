@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 import ru.littlehelper.app.data.ApiFailure
 import ru.littlehelper.app.data.AppRepository
 import ru.littlehelper.app.data.UserProfile
+import ru.littlehelper.app.ui.auth.AuthValidation
 import java.io.ByteArrayOutputStream
 
 data class ProfileState(
@@ -27,6 +28,9 @@ data class ProfileState(
     val editing: Boolean = false,
     val error: String? = null,
     val sessionExpired: Boolean = false,
+    val verificationRequired: Boolean = false,
+    val deletingAccount: Boolean = false,
+    val deletionError: String? = null,
 )
 
 class ProfileViewModel(application: Application) : AndroidViewModel(application) {
@@ -56,23 +60,81 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
         if (!mutableState.value.saving) mutableState.update { it.copy(draft = draft, error = null) }
     }
 
-    fun save() {
+    fun save(currentPassword: String) {
         val current = mutableState.value
         val draft = current.draft ?: return
+        val original = current.profile ?: return
         if (current.saving) return
-        if (draft.username.isBlank() || draft.email.isBlank() || draft.fullName.isBlank()) {
-            mutableState.update { it.copy(error = "Заполните никнейм, email и имя") }
+        val emailChanged = !draft.email.trim().equals(original.email, ignoreCase = true)
+        val emailError = if (emailChanged) AuthValidation.email(draft.email) else null
+        val passwordError = if (emailChanged && currentPassword.isBlank()) {
+            "Введите текущий пароль для смены почты"
+        } else null
+        val phoneError = if (draft.phone.trim() == original.phone) null else AuthValidation.phone(draft.phone)
+        val error = AuthValidation.username(draft.username) ?: AuthValidation.fullName(draft.fullName)
+            ?: emailError ?: passwordError ?: phoneError
+        if (error != null) {
+            mutableState.update { it.copy(error = error) }
+            return
+        }
+        if (draft.questionnaire?.let { !it.isEmpty && !it.isComplete } == true) {
+            mutableState.update { it.copy(error = "Заполните все поля анкеты или оставьте их пустыми") }
             return
         }
         mutableState.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
             try {
-                val profile = repository.updateProfile(draft)
-                mutableState.update { it.copy(profile = profile, draft = profile, editing = false, saving = false) }
+                val profile = repository.updateProfile(draft, currentPassword.takeIf { emailChanged })
+                if (!profile.emailVerified) repository.logout()
+                mutableState.update {
+                    it.copy(profile = profile, draft = profile, editing = false, saving = false,
+                        verificationRequired = !profile.emailVerified)
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 fail(error)
+            }
+        }
+    }
+
+    fun changePassword(current: String, replacement: String) {
+        if (mutableState.value.saving) return
+        val error = AuthValidation.newPassword(replacement)
+        if (error != null) {
+            mutableState.update { it.copy(error = error) }
+            return
+        }
+        mutableState.update { it.copy(saving = true, error = null) }
+        viewModelScope.launch {
+            try {
+                repository.changePassword(current, replacement)
+                mutableState.update { it.copy(saving = false, sessionExpired = true) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                fail(error)
+            }
+        }
+    }
+
+    fun clearDeletionError() = mutableState.update { it.copy(deletionError = null) }
+
+    fun deleteAccount(password: String) {
+        val current = mutableState.value
+        if (password.isBlank() || current.deletingAccount || current.saving) return
+        mutableState.update { it.copy(deletingAccount = true, deletionError = null) }
+        viewModelScope.launch {
+            try {
+                repository.deleteAccount(password)
+                mutableState.update { it.copy(deletingAccount = false, sessionExpired = true) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                mutableState.update {
+                    it.copy(deletingAccount = false, sessionExpired = error is ApiFailure && error.unauthorized,
+                        deletionError = error.message ?: "Не удалось удалить аккаунт")
+                }
             }
         }
     }

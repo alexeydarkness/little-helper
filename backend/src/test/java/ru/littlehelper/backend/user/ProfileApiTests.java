@@ -38,9 +38,40 @@ class ProfileApiTests {
     }
 
     private String body(String username, String email, String avatar) {
+        return profileBody(username, email, "null", avatar);
+    }
+
+    private String profileBody(String username, String email, String phoneJson, String avatar) {
         return """
-                {"username":"%s","email":"%s","fullName":"Новое имя","phone":null,"avatarBase64":%s}
-                """.formatted(username, email, avatar);
+                {"username":"%s","email":"%s","fullName":"Новое имя","phone":%s,"avatarBase64":%s}
+                """.formatted(username, email, phoneJson, avatar);
+    }
+
+    private String withCurrentPassword(String profile, String password) {
+        return profile.stripTrailing().replaceFirst("}$", ",\"currentPassword\":\"" + password + "\"}");
+    }
+
+    @Test
+    void preservesOlderContactFormatsButValidatesChanges() throws Exception {
+        String name = "p" + UUID.randomUUID().toString().substring(0, 8);
+        String oldEmail = name + "@localhost";
+        String oldPhone = "9+1234567890";
+        User user = users.saveAndFlush(new User(name, oldEmail, "unused", "Test User", oldPhone, Role.STUDENT));
+        String auth = "Bearer " + tokens.createToken(user);
+
+        mvc.perform(put("/api/v1/users/me").header("Authorization", auth).contentType(MediaType.APPLICATION_JSON)
+                        .content(profileBody(name, oldEmail, "\"" + oldPhone + "\"", "null")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.email").value(oldEmail))
+                .andExpect(jsonPath("$.phone").value(oldPhone));
+        mvc.perform(put("/api/v1/users/me").header("Authorization", auth).contentType(MediaType.APPLICATION_JSON)
+                        .content(profileBody(name, "x@example..com", "null", "null")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put("/api/v1/users/me").header("Authorization", auth).contentType(MediaType.APPLICATION_JSON)
+                        .content(profileBody(name, oldEmail, "\"+7 (900 123-45-67\"", "null")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put("/api/v1/users/me").header("Authorization", auth).contentType(MediaType.APPLICATION_JSON)
+                        .content(profileBody(name, oldEmail, "\"+7 (900) 123-45-67\"", "null")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.phone").value("+79001234567"));
     }
 
     @Test
@@ -49,8 +80,14 @@ class ProfileApiTests {
         User other = account();
         String auth = "Bearer " + tokens.createToken(user);
         String name = "new" + user.getUsername();
+        String changeEmail = body(name, name + "@TEST.COM", "null");
         mvc.perform(put("/api/v1/users/me").header("Authorization", auth).contentType(MediaType.APPLICATION_JSON)
-                        .content(body(name, name + "@TEST.COM", "null")))
+                        .content(changeEmail)).andExpect(status().isBadRequest());
+        mvc.perform(put("/api/v1/users/me").header("Authorization", auth).contentType(MediaType.APPLICATION_JSON)
+                        .content(withCurrentPassword(changeEmail, "WrongPassword123"))).andExpect(status().isBadRequest());
+        assertThat(users.findById(user.getId()).orElseThrow().getEmail()).isEqualTo(user.getEmail());
+        mvc.perform(put("/api/v1/users/me").header("Authorization", auth).contentType(MediaType.APPLICATION_JSON)
+                        .content(withCurrentPassword(changeEmail, "Password123")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.email").value(name + "@test.com"))
                 .andExpect(jsonPath("$.role").value("STUDENT")).andExpect(jsonPath("$.balance").value(0));
         mvc.perform(get("/api/v1/users/me").header("Authorization", auth))
@@ -67,7 +104,7 @@ class ProfileApiTests {
                         .content(body(other.getUsername().toUpperCase(), user.getEmail(), "null")))
                 .andExpect(status().isConflict());
         mvc.perform(put("/api/v1/users/me").header("Authorization", auth).contentType(MediaType.APPLICATION_JSON)
-                        .content(body(user.getUsername(), other.getEmail(), "null")))
+                        .content(withCurrentPassword(body(user.getUsername(), other.getEmail(), "null"), "Password123")))
                 .andExpect(status().isConflict());
         mvc.perform(put("/api/v1/users/me").header("Authorization", auth).contentType(MediaType.APPLICATION_JSON)
                         .content(body(user.getUsername(), user.getEmail(), "\"invalid image\"")))
