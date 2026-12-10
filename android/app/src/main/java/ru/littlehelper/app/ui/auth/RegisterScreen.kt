@@ -31,8 +31,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -136,8 +142,17 @@ private fun AccountFields(state: RegisterUiState, onChange: (RegisterField, Stri
             Checkbox(checked = state.personalConsent, onCheckedChange = {
                 onChange(RegisterField.PERSONAL_CONSENT, it.toString())
             })
-            Text("Я подтверждаю, что даю согласие на обработку адреса электронной почты и других своих данных " +
-                "в приложении «Little Helper» для регистрации и работы приложения. Я ознакомлен(а) с политикой конфиденциальности.")
+            Text(buildAnnotatedString {
+                append("Я подтверждаю, что даю согласие на обработку адреса электронной почты и других своих данных " +
+                    "в приложении «Little Helper» для регистрации и работы приложения. Я ознакомлен(а) с ")
+                withLink(LinkAnnotation.Url(
+                    url = "https://api.aldss.ru/privacy.html",
+                    styles = TextLinkStyles(style = SpanStyle(textDecoration = TextDecoration.Underline)),
+                )) {
+                    append("политикой конфиденциальности")
+                }
+                append(".")
+            })
         }
         AuthErrorText(state.errors[RegisterField.PERSONAL_CONSENT])
     }
