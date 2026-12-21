@@ -295,6 +295,11 @@ public class User {
 		activeBackgroundId = itemId;
 	}
 
+	public void creditGradeCoins(int coins) {
+		if (role != Role.STUDENT || coins <= 0) throw new IllegalArgumentException("Некорректная награда ученика");
+		balance = Math.addExact(balance, coins);
+	}
+
 	public boolean trySpendCoins(int price) {
 		if (price < 0) throw new IllegalArgumentException("Цена не может быть отрицательной");
 		if (balance < price) return false;

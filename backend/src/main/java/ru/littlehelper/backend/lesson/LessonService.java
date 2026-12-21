@@ -19,11 +19,14 @@ public class LessonService {
     private final LessonRepository lessons;
     private final UserRepository users;
     private final ConnectionService connections;
+    private final GradeRewards rewards;
 
-    public LessonService(LessonRepository lessons, UserRepository users, ConnectionService connections) {
+    public LessonService(LessonRepository lessons, UserRepository users, ConnectionService connections,
+                         GradeRewards rewards) {
         this.lessons = lessons;
         this.users = users;
         this.connections = connections;
+        this.rewards = rewards;
     }
 
     public List<LessonResponse> schedule(Long userId, LocalDate date) {
@@ -46,7 +49,9 @@ public class LessonService {
     public LessonResponse create(Long userId, LessonRequest request) {
         User tutor = lockTutor(userId);
         User student = validate(tutor, request, null);
-        return LessonResponse.from(lessons.save(new Lesson(tutor, student, request)));
+        Lesson lesson = lessons.save(new Lesson(tutor, student, request));
+        rewards.award(lesson);
+        return LessonResponse.from(lesson);
     }
 
     @Transactional
@@ -55,6 +60,7 @@ public class LessonService {
         Lesson lesson = ownedLesson(lessonId, tutor.getId());
         User student = validate(tutor, request, lessonId);
         lesson.update(student, request);
+        if (request.grades() != null) rewards.award(lesson);
         return LessonResponse.from(lesson);
     }
 
