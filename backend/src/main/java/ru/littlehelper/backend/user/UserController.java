@@ -49,7 +49,7 @@ public class UserController {
 
 	@GetMapping("/search")
 	@Operation(summary = "Найти ученика или репетитора",
-			description = "Поиск по имени, никнейму и предметам репетитора. Запрос от 2 до 100 символов.")
+			description = "Поиск по имени, никнейму и предметам репетитора. Видны только ученики, которые ищут репетитора. Запрос от 2 до 100 символов.")
 	public List<UserSearchResult> search(@AuthenticationPrincipal Jwt jwt,
 			@Parameter(example = "Математика") @RequestParam(name = "q", defaultValue = "") String query) {
 		return search.findUsers(Long.valueOf(jwt.getSubject()), query);

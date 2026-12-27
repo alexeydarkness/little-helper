@@ -7,7 +7,7 @@ import ru.littlehelper.backend.user.User;
 
 @Entity
 @Table(name = "learning_connections")
-class LearningConnection {
+public class LearningConnection {
     enum Status { PENDING, ACCEPTED, REJECTED }
 
     @Id
@@ -61,6 +61,6 @@ class LearningConnection {
                 status, isIncoming(viewerId));
     }
 
-    record ConnectionView(Long id, Long userId, String fullName, String username, Status status, boolean incoming) {
+    public record ConnectionView(Long id, Long userId, String fullName, String username, Status status, boolean incoming) {
     }
 }

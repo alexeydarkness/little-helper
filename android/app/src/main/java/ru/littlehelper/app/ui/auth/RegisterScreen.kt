@@ -100,6 +100,14 @@ fun RegisterContent(
             placeholder = AuthValidation.EMAIL_EXAMPLE,
         )
         when {
+            state.minimumUnassistedAge == null -> {
+                val message = if (state.loading) {
+                    "Проверяем, требуется ли согласие родителя…"
+                } else {
+                    "Не удалось узнать, требуется ли согласие родителя."
+                }
+                Text(message)
+            }
             state.canEnterAccountDetails -> AccountFields(state, onChange, onRoleChange)
             state.needsParentalConsent && state.consentTicket == null -> {
                 Text("Для регистрации нужно подтверждение родителя или законного представителя.")
@@ -120,7 +128,7 @@ fun RegisterContent(
         Spacer(Modifier.height(16.dp))
         AuthErrorText(state.formError)
         val submitText = when {
-            state.minimumUnassistedAge == null -> "Загрузить условия регистрации"
+            state.minimumUnassistedAge == null -> "Повторить загрузку"
             state.canEnterAccountDetails -> "Зарегистрироваться"
             state.needsParentalConsent && state.consentTicket != null -> "Проверить подтверждение"
             state.needsParentalConsent -> "Отправить письмо родителю"

@@ -27,30 +27,47 @@ public class ConnectionService {
                 .map(connection -> connection.viewFor(viewerId)).toList();
     }
 
+    public interface Student {
+        Long getId();
+        String getFullName();
+        String getUsername();
+    }
+
     @Transactional(readOnly = true)
-    public List<Long> acceptedStudentIds(Long tutorId) {
-        return connections.findStudentIds(tutorId, Status.ACCEPTED);
+    public List<Student> acceptedStudents(Long tutorId) {
+        return connections.findStudents(tutorId, Status.ACCEPTED);
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isAccepted(Long tutorId, Long studentId) {
+        return connections.existsByTutor_IdAndStudent_IdAndStatus(tutorId, studentId, Status.ACCEPTED);
     }
 
     @Transactional
     public ConnectionView request(Long viewerId, Long targetId) {
-        User viewer = users.findById(viewerId).orElseThrow(() -> ApiException.unauthorized("Пользователь не найден"));
-        User target = users.findById(targetId).orElseThrow(() -> ApiException.notFound("Пользователь не найден"));
-        if (viewer.getRole() == target.getRole()) {
+        // Read only roles first so the locked entities include the latest profile preferences.
+        Role viewerRole = users.findRoleById(viewerId).orElseThrow(() -> ApiException.unauthorized("Пользователь не найден"));
+        Role targetRole = users.findRoleById(targetId).orElseThrow(() -> ApiException.notFound("Пользователь не найден"));
+        if (viewerRole == targetRole) {
             throw ApiException.badRequest("Связь возможна только между учеником и репетитором");
         }
 
-        boolean viewerIsTutor = viewer.getRole() == Role.TUTOR;
-        User tutor = viewerIsTutor ? viewer : target;
-        User student = viewerIsTutor ? target : viewer;
+        boolean viewerIsTutor = viewerRole == Role.TUTOR;
         // Serialize the first request for the pair, when there is no connection row to lock yet.
-        users.findByIdForUpdate(tutor.getId()).filter(User::isEmailVerified)
+        User tutor = users.findByIdForUpdate(viewerIsTutor ? viewerId : targetId).filter(User::isEmailVerified)
                 .orElseThrow(() -> ApiException.notFound("Репетитор недоступен"));
-        users.findByIdForUpdate(student.getId()).filter(User::isEmailVerified)
+        User student = users.findByIdForUpdate(viewerIsTutor ? targetId : viewerId).filter(User::isEmailVerified)
                 .orElseThrow(() -> ApiException.notFound("Ученик недоступен"));
-        LearningConnection connection = connections.findByTutor_IdAndStudent_Id(tutor.getId(), student.getId())
-                .orElseGet(() -> connections.save(new LearningConnection(tutor, student, viewerIsTutor)));
-        if (connection.status() == Status.REJECTED) connection.request(viewerIsTutor);
+        LearningConnection connection = connections.findByTutor_IdAndStudent_Id(tutor.getId(), student.getId()).orElse(null);
+        if (connection != null && connection.status() != Status.REJECTED) return connection.viewFor(viewerId);
+        if (viewerIsTutor && !student.isLookingForTutor()) {
+            throw ApiException.notFound("Ученик недоступен");
+        }
+        if (connection == null) {
+            connection = connections.save(new LearningConnection(tutor, student, viewerIsTutor));
+        } else {
+            connection.request(viewerIsTutor);
+        }
         return connection.viewFor(viewerId);
     }
 

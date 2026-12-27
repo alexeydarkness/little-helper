@@ -27,11 +27,15 @@ class UserSearchApiTests {
     @Autowired JwtService tokens;
 
     @Test
+    @Transactional
     void searchesOppositeRolesByNameAndReturnsOnlyPublicFields() throws Exception {
         String term = uniqueTerm();
         User tutor = account(term + "t", "Анна " + term, Role.TUTOR);
         User student = account(term + "s", "Саша " + term, Role.STUDENT);
 
+        mvc.perform(search(tutor, "сАшА " + term))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        student.updateTutorSearchPreference(true);
         mvc.perform(search(tutor, "сАшА " + term))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].id").value(student.getId()))
@@ -49,11 +53,13 @@ class UserSearchApiTests {
     }
 
     @Test
+    @Transactional
     void trimsNicknameSearchAndTreatsSqlPatternCharactersLiterally() throws Exception {
         String term = uniqueTerm();
         User tutor = account(term + "t", "Репетитор", Role.TUTOR);
         User student = account(term + "_user", "Саша " + term, Role.STUDENT);
-        account(term + "xuser", "Петя " + term, Role.STUDENT);
+        student.updateTutorSearchPreference(true);
+        account(term + "xuser", "Петя " + term, Role.STUDENT).updateTutorSearchPreference(true);
 
         mvc.perform(search(tutor, "  @ " + term.toUpperCase(java.util.Locale.ROOT) + "_US  "))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
@@ -78,7 +84,7 @@ class UserSearchApiTests {
     void listsOptedInStudentsForTutorsAndKeepsThePreferenceAcrossLegacyProfileEdits() throws Exception {
         String term = uniqueTerm();
         User tutor = account(term + "t", "Tutor", Role.TUTOR);
-        User student = account(term + "s", "Student", Role.STUDENT);
+        User student = account(term + "solo", "Student", Role.STUDENT);
         account(term + "other", "Other student", Role.STUDENT);
 
         mvc.perform(get("/api/v1/users/students")).andExpect(status().isUnauthorized());
@@ -103,6 +109,8 @@ class UserSearchApiTests {
                         .contentType(MediaType.APPLICATION_JSON).content(profile + "}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.lookingForTutor").value(true));
 
+        mvc.perform(search(tutor, "@" + student.getUsername()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(student.getId()));
         mvc.perform(directory(tutor, 0)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.items[0].id").value(student.getId()))
@@ -124,6 +132,8 @@ class UserSearchApiTests {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.lookingForTutor").value(false));
         mvc.perform(directory(tutor, 0)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(20)).andExpect(jsonPath("$.hasNext").value(false));
+        mvc.perform(search(tutor, "@" + student.getUsername()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
     }
 
     private MockHttpServletRequestBuilder directory(User user, int page) {

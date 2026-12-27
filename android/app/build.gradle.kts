@@ -18,14 +18,20 @@ android {
         versionCode = 2
         versionName = "1.0"
 
-        val apiBaseUrl = providers.gradleProperty("apiBaseUrl").getOrElse("http://10.0.2.2:8080")
-        buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
-
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
+        val configuredUrl = providers.gradleProperty("apiBaseUrl").orNull
+            ?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+        debug {
+            val url = configuredUrl ?: "http://10.0.2.2:8080"
+            buildConfigField("String", "API_BASE_URL", "\"$url\"")
+        }
         release {
+            // A local HTTP server configured for debugging must never ship in the APK.
+            val url = configuredUrl?.takeIf { it.startsWith("https://") } ?: "https://api.aldss.ru"
+            buildConfigField("String", "API_BASE_URL", "\"$url\"")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

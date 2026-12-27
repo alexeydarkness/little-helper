@@ -14,6 +14,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
 	Optional<User> findByEmail(String email);
 
+	@Query("select u.role from User u where u.id = :id")
+	Optional<Role> findRoleById(Long id);
+
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select u from User u where u.email = :email")
 	Optional<User> findByEmailForUpdate(String email);
@@ -32,18 +35,18 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
 	boolean existsByUsernameIgnoreCase(String username);
 
-	List<User> findByRoleAndEmailVerifiedTrueOrderByFullNameAsc(Role role);
-
 	@Query("""
 			select new ru.littlehelper.backend.user.UserSearchResult(u.id, u.fullName, u.username, u.role,
 				u.tutorSubjects, u.tutorExperienceYears, u.tutorLessonPrice)
 			from User u
-			where u.role = :role and u.emailVerified = true and (locate(lower(:term), lower(u.fullName)) > 0
+			where u.role = :role and u.emailVerified = true
+				and (:requireAvailability = false or u.lookingForTutor = true)
+				and (locate(lower(:term), lower(u.fullName)) > 0
 				or locate(lower(:term), lower(u.username)) > 0
 				or locate(lower(:term), lower(u.tutorSubjects)) > 0)
 			order by u.fullName, u.id
 			""")
-	List<UserSearchResult> searchByRoleAndTerm(Role role, String term, Pageable page);
+	List<UserSearchResult> searchByRoleAndTerm(Role role, boolean requireAvailability, String term, Pageable page);
 
 	@Query("""
 			select new ru.littlehelper.backend.user.UserSearchResult(u.id, u.fullName, u.username, u.role,

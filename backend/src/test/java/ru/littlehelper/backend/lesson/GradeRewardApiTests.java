@@ -11,6 +11,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import ru.littlehelper.backend.auth.JwtService;
+import ru.littlehelper.backend.connection.ConnectionService;
 import ru.littlehelper.backend.user.Role;
 import ru.littlehelper.backend.user.User;
 import ru.littlehelper.backend.user.UserRepository;
@@ -30,6 +31,7 @@ class GradeRewardApiTests {
     @Autowired MockMvc mvc;
     @Autowired UserRepository users;
     @Autowired JwtService jwt;
+    @Autowired ConnectionService connections;
 
     private User student;
     private User tutor;
@@ -43,6 +45,12 @@ class GradeRewardApiTests {
     void setup() {
         student = account(Role.STUDENT);
         tutor = account(Role.TUTOR);
+        connect(student);
+    }
+
+    private void connect(User learner) {
+        Long requestId = connections.request(learner.getId(), tutor.getId()).id();
+        connections.decide(tutor.getId(), requestId, true);
     }
 
     private ResultActions save(User actor, User recipient, Long id, Integer lesson, Integer homework) throws Exception {
@@ -99,12 +107,15 @@ class GradeRewardApiTests {
     }
 
     @Test
-    void tracksEachStudentSeparatelyWhenLessonIsReassigned() throws Exception {
+    void cannotTransferARecordedLessonOrItsRewardsToAnotherConnectedStudent() throws Exception {
         long id = create(4, null);
         User other = account(Role.STUDENT);
-        save(tutor, other, id, 5, 5).andExpect(status().isOk());
+        connect(other);
+        save(tutor, other, id, 5, 5).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/lessons?date=2026-12-01").header("Authorization", "Bearer " + jwt.createToken(other)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
         save(tutor, student, id, 4, null).andExpect(status().isOk());
-        balance(other, 100);
+        balance(other, 0);
         balance(student, 30);
     }
 

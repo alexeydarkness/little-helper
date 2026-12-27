@@ -11,10 +11,10 @@ import java.util.Optional;
 public interface LessonRepository extends JpaRepository<Lesson, Long> {
     @Query("""
             select l from Lesson l join fetch l.tutor join fetch l.student
-            where l.date = :date and (l.tutor.id = :userId or l.student.id = :userId)
-            order by l.startTime, l.id
+            where l.date between :firstDay and :lastDay and (l.tutor.id = :userId or l.student.id = :userId)
+            order by l.date, l.startTime, l.id
             """)
-    List<Lesson> findSchedule(Long userId, LocalDate date);
+    List<Lesson> findSchedule(Long userId, LocalDate firstDay, LocalDate lastDay);
 
     Optional<Lesson> findByIdAndTutorId(Long id, Long tutorId);
 

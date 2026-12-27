@@ -5,14 +5,19 @@ import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import ru.littlehelper.app.BuildConfig
 import java.io.IOException
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.time.LocalDate
 import java.time.LocalTime
+import javax.net.ssl.SSLException
 
 data class AppUser(
     val id: Long,
@@ -120,7 +125,20 @@ data class UserProfile(
 
 data class UserDirectoryPage(val items: List<UserSearchResult>, val hasNext: Boolean)
 
-class ApiFailure(message: String, val unauthorized: Boolean = false, val status: Int? = null) : Exception(message)
+class ApiFailure(
+    message: String,
+    val unauthorized: Boolean = false,
+    val status: Int? = null,
+    val retryable: Boolean = status == 502 || status == 503 || status == 504,
+) : Exception(message)
+
+internal fun IOException.toApiFailure(): ApiFailure = when (this) {
+    is SSLException -> ApiFailure("Не удалось установить защищённое соединение. Проверьте дату и время на устройстве.")
+    is UnknownHostException -> ApiFailure("Не удалось найти адрес сервера. Проверьте интернет и настройки DNS.", retryable = true)
+    is SocketTimeoutException -> ApiFailure("Сервер не ответил вовремя. Попробуйте ещё раз.", retryable = true)
+    is ConnectException -> ApiFailure("Не удалось подключиться к серверу. Проверьте подключение к интернету.", retryable = true)
+    else -> ApiFailure("Соединение прервалось. Проверьте интернет и повторите попытку.", retryable = true)
+}
 
 class AppRepository private constructor(context: Context) {
     private val session = context.getSharedPreferences("session", Context.MODE_PRIVATE)
@@ -137,8 +155,16 @@ class AppRepository private constructor(context: Context) {
         session.edit { putString("token", response.getString("token")) }
     }
 
-    suspend fun minimumUnassistedRegistrationAge(): Int =
-        JSONObject(request("GET", "/auth/registration-policy", authenticated = false)).getInt("minimumUnassistedAge")
+    suspend fun minimumUnassistedRegistrationAge(): Int {
+        val response = request("GET", "/auth/registration-policy", authenticated = false)
+        val age = try {
+            JSONObject(response).optString("minimumUnassistedAge").toIntOrNull()
+        } catch (_: JSONException) {
+            null
+        }
+        if (age == null || age !in 1..120) throw ApiFailure("Сервер вернул неверные условия регистрации. Попробуйте позже.")
+        return age
+    }
 
     suspend fun requestParentalConsent(birthDate: String, childEmail: String, parentEmail: String): String {
         val body = JSONObject().put("birthDate", birthDate).put("childEmail", childEmail.trim()).put("parentEmail", parentEmail.trim())
@@ -302,8 +328,9 @@ class AppRepository private constructor(context: Context) {
         return ShopPurchase(response.getString("itemId"), response.getInt("balance"), response.getBoolean("alreadyOwned"))
     }
 
-    suspend fun lessons(date: LocalDate): List<Lesson> {
-        val array = JSONArray(request("GET", "/lessons?date=$date"))
+    suspend fun lessons(date: LocalDate, weekly: Boolean = false): List<Lesson> {
+        val path = if (weekly) "/lessons/week" else "/lessons"
+        val array = JSONArray(request("GET", "$path?date=$date"))
         return List(array.length()) { index ->
             val item = array.getJSONObject(index)
             val grades = item.optJSONObject("grades")
@@ -336,9 +363,10 @@ class AppRepository private constructor(context: Context) {
 
     private suspend fun request(method: String, path: String, body: JSONObject? = null,
                                 authenticated: Boolean = true): String = withContext(Dispatchers.IO) {
-        val connection = URL("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/v1$path")
-            .openConnection() as HttpURLConnection
+        var connection: HttpURLConnection? = null
         try {
+            connection = URL("${BuildConfig.API_BASE_URL.trimEnd('/')}/api/v1$path")
+                .openConnection() as HttpURLConnection
             connection.requestMethod = method
             connection.connectTimeout = 10_000
             connection.readTimeout = 15_000
@@ -363,9 +391,9 @@ class AppRepository private constructor(context: Context) {
             }
             response
         } catch (error: IOException) {
-            throw ApiFailure("Нет соединения с сервером. Повторите попытку.")
+            throw error.toApiFailure()
         } finally {
-            connection.disconnect()
+            connection?.disconnect()
         }
     }
 

@@ -10,6 +10,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,6 +63,7 @@ data class RegisterUiState(
 
 class RegisterViewModel(application: Application, private val savedState: SavedStateHandle) : AndroidViewModel(application) {
     private val repository = AppRepository.get(application)
+    private var policyRetry: Job? = null
 
     private val _state = MutableStateFlow(RegisterUiState(
         birthDate = savedState.get<String>("registrationBirthDate").orEmpty(),
@@ -74,8 +77,11 @@ class RegisterViewModel(application: Application, private val savedState: SavedS
 
     fun onChange(field: RegisterField, value: String) {
         val current = _state.value
-        if (current.loading) return
-        val cleared = current.copy(errors = current.errors - field, formError = null)
+        if (current.loading && current.minimumUnassistedAge != null) return
+        val cleared = current.copy(
+            errors = current.errors - field,
+            formError = current.formError.takeIf { current.minimumUnassistedAge == null },
+        )
         _state.value = when (field) {
             RegisterField.USERNAME -> cleared.copy(username = value)
             RegisterField.FULL_NAME -> cleared.copy(fullName = value)
@@ -103,6 +109,7 @@ class RegisterViewModel(application: Application, private val savedState: SavedS
         val s = _state.value
         if (s.loading) return
         if (s.minimumUnassistedAge == null) {
+            policyRetry?.cancel()
             loadPolicy()
             return
         }
@@ -123,8 +130,18 @@ class RegisterViewModel(application: Application, private val savedState: SavedS
         if (!current.loading) _state.value = withoutConsent(current.copy(formError = null))
     }
 
-    private fun loadPolicy() = runRequest {
-        val age = repository.minimumUnassistedRegistrationAge()
+    private fun loadPolicy(retryOnce: Boolean = true): Unit = runRequest {
+        val age = try {
+            repository.minimumUnassistedRegistrationAge()
+        } catch (error: ApiFailure) {
+            if (retryOnce && error.retryable) {
+                policyRetry = viewModelScope.launch {
+                    delay(3_000)
+                    loadPolicy(retryOnce = false)
+                }
+            }
+            throw error
+        }
         _state.update { it.copy(minimumUnassistedAge = age) }
     }
 

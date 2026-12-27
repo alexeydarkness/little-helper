@@ -26,7 +26,7 @@ public class UserSearchService {
         }
         User user = requireUser(userId);
         Role targetRole = user.getRole() == Role.TUTOR ? Role.STUDENT : Role.TUTOR;
-        return users.searchByRoleAndTerm(targetRole, term, PageRequest.of(0, MAX_RESULTS));
+        return users.searchByRoleAndTerm(targetRole, targetRole == Role.STUDENT, term, PageRequest.of(0, MAX_RESULTS));
     }
 
     @Transactional(readOnly = true)

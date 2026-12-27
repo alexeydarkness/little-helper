@@ -55,11 +55,16 @@ fun HomeScreen(onLogout: () -> Unit, onProfile: () -> Unit, onSearch: (Boolean) 
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    HomeContent(state, viewModel::selectDate, viewModel::refresh, viewModel::openFreeSlot,
+    HomeContent(state, viewModel::loadSchedule, viewModel::refresh, viewModel::openFreeSlot,
         viewModel::openLesson, onLogout, onProfile, onSearch, onShop, onConnections)
     state.editor?.let { draft ->
         LessonEditor(draft, state.students, state.saving, state.editorError,
-            viewModel::changeDraft, viewModel::save, viewModel::delete, viewModel::closeDialog)
+            viewModel::changeDraft, viewModel::save, viewModel::delete, viewModel::closeDialog,
+            studentName = state.editorStudentName,
+            onConnections = {
+                viewModel.closeDialog()
+                onConnections(true)
+            })
     }
     state.details?.let { lesson ->
         LessonDetails(lesson, onDismiss = viewModel::closeDialog)
@@ -70,7 +75,7 @@ fun HomeScreen(onLogout: () -> Unit, onProfile: () -> Unit, onSearch: (Boolean) 
 @Composable
 fun HomeContent(
     state: HomeUiState,
-    onDateChange: (LocalDate) -> Unit,
+    onScheduleChange: (LocalDate, Boolean) -> Unit,
     onRefresh: () -> Unit,
     onFreeSlot: (LocalTime, LocalTime) -> Unit,
     onLesson: (Lesson) -> Unit,
@@ -139,7 +144,15 @@ fun HomeContent(
                         }
                     }
                 },
-                actions = { Box(Modifier.padding(end = 12.dp)) { Logo(size = 36.dp) } },
+                actions = {
+                    TextButton(
+                        onClick = { onScheduleChange(state.date, !state.weekly) },
+                        enabled = !state.saving,
+                    ) {
+                        Text(if (state.weekly) "День" else "Неделя", color = MaterialTheme.colorScheme.surface)
+                    }
+                    Box(Modifier.padding(end = 12.dp)) { Logo(size = 36.dp) }
+                },
             )
         },
         floatingActionButton = {
@@ -151,16 +164,19 @@ fun HomeContent(
         Column(Modifier.fillMaxSize().padding(padding)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { onDateChange(state.date.minusDays(1)) }, enabled = !state.saving) {
-                    Icon(Icons.Default.ChevronLeft, contentDescription = "Предыдущий день")
+                val step = if (state.weekly) 7L else 1L
+                IconButton(onClick = { onScheduleChange(state.date.minusDays(step), state.weekly) }, enabled = !state.saving) {
+                    Icon(Icons.Default.ChevronLeft, contentDescription = if (state.weekly) "Предыдущая неделя" else "Предыдущий день")
                 }
                 Column(Modifier.weight(1f).clickable { calendarOpen = true }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(state.date.format(weekdayFormat).uppercase(Locale.forLanguageTag("ru")),
+                    val title = if (state.weekly) "Неделя" else state.date.format(weekdayFormat).uppercase(Locale.forLanguageTag("ru"))
+                    Text(title,
                         style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(state.date.format(dateFormat), style = MaterialTheme.typography.bodyMedium)
+                    Text(if (state.weekly) weekLabel(state.date) else state.date.format(dateFormat),
+                        style = MaterialTheme.typography.bodyMedium)
                 }
-                IconButton(onClick = { onDateChange(state.date.plusDays(1)) }, enabled = !state.saving) {
-                    Icon(Icons.Default.ChevronRight, contentDescription = "Следующий день")
+                IconButton(onClick = { onScheduleChange(state.date.plusDays(step), state.weekly) }, enabled = !state.saving) {
+                    Icon(Icons.Default.ChevronRight, contentDescription = if (state.weekly) "Следующая неделя" else "Следующий день")
                 }
             }
             state.user?.let { user ->
@@ -179,6 +195,9 @@ fun HomeContent(
                         Text("Повторить", color = if (darkBackground) foreground else Color.Unspecified)
                     }
                 }
+                state.weekly && state.user != null -> key(state.date) {
+                    WeekSchedule(state.date, state.lessons, state.user) { onScheduleChange(it, false) }
+                }
                 state.user != null -> key(state.date) {
                     DaySchedule(state.lessons, state.user, onFreeSlot, onLesson)
                 }
@@ -188,7 +207,7 @@ fun HomeContent(
     if (calendarOpen) {
         CalendarDialog(state.date, onDismiss = { calendarOpen = false }, onSelected = {
             calendarOpen = false
-            onDateChange(it)
+            onScheduleChange(it, false)
         })
     }
 }

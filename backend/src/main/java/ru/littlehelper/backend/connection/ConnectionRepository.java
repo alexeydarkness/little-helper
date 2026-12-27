@@ -20,6 +20,13 @@ interface ConnectionRepository extends JpaRepository<LearningConnection, Long> {
     @Query("select c from LearningConnection c where c.id = :id")
     Optional<LearningConnection> findForUpdate(Long id);
 
-    @Query("select c.student.id from LearningConnection c where c.tutor.id = :tutorId and c.status = :status")
-    List<Long> findStudentIds(Long tutorId, LearningConnection.Status status);
+    @Query("""
+            select s.id as id, s.fullName as fullName, s.username as username
+            from LearningConnection c join c.student s
+            where c.tutor.id = :tutorId and c.status = :status and s.emailVerified = true
+            order by s.fullName, s.id
+            """)
+    List<ConnectionService.Student> findStudents(Long tutorId, LearningConnection.Status status);
+
+    boolean existsByTutor_IdAndStudent_IdAndStatus(Long tutorId, Long studentId, LearningConnection.Status status);
 }

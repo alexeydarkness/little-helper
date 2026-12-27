@@ -34,9 +34,17 @@ public class LessonController {
         return service.schedule(Long.valueOf(jwt.getSubject()), date);
     }
 
+    @GetMapping("/week")
+    @Operation(summary = "Посмотреть свои занятия за неделю с понедельника по воскресенье")
+    public List<LessonResponse> week(@AuthenticationPrincipal Jwt jwt,
+            @Parameter(description = "Любая дата нужной недели в формате ГГГГ-ММ-ДД", example = "2026-12-01")
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return service.week(Long.valueOf(jwt.getSubject()), date);
+    }
+
     @GetMapping("/students")
     @Operation(summary = "Получить список учеников для записи на занятие",
-            description = "Доступно репетитору. Свои ученики показываются первыми.")
+            description = "Список учеников репетитора с принятыми заявками и подтверждённой почтой.")
     public List<LessonService.Participant> students(@AuthenticationPrincipal Jwt jwt) {
         return service.students(Long.valueOf(jwt.getSubject()));
     }
@@ -44,14 +52,14 @@ public class LessonController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Создать занятие",
-            description = "Доступно репетитору. При пересечении с другим занятием репетитора или ученика сервер возвращает 409.")
+            description = "Доступно после принятия заявки. При пересечении с другим занятием репетитора или ученика сервер возвращает 409.")
     public LessonResponse create(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody LessonRequest request) {
         return service.create(Long.valueOf(jwt.getSubject()), request);
     }
 
     @PutMapping("/{id}")
     @Operation(summary = "Изменить занятие, домашнее задание, оплату или оценки",
-            description = "Доступно репетитору, которому принадлежит занятие.")
+            description = "Доступно репетитору, которому принадлежит занятие. Ученик остаётся прежним.")
     public LessonResponse update(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id,
                                  @Valid @RequestBody LessonRequest request) {
         return service.update(Long.valueOf(jwt.getSubject()), id, request);

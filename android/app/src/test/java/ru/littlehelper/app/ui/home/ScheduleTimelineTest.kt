@@ -7,6 +7,18 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 class ScheduleTimelineTest {
+    @Test
+    fun sundayAndMondayBelongToTheSameWeekAcrossNewYear() {
+        val monday = LocalDate.of(2026, 12, 28)
+        val sunday = LocalDate.of(2027, 1, 3)
+        val days = weekDays(sunday)
+        assertEquals(7, days.size)
+        assertEquals(monday, days.first())
+        assertEquals(sunday, days.last())
+        assertEquals(days, weekDays(monday))
+        assertEquals("28.12.2026 – 03.01.2027", weekLabel(sunday))
+    }
+
     private fun lesson(id: Long, start: String, end: String) = Lesson(
         id, 1, "Репетитор", 2, "Ученик", "Математика", LocalDate.of(2026, 12, 1),
         LocalTime.parse(start), LocalTime.parse(end), "", "", false,

@@ -2,6 +2,8 @@ package ru.littlehelper.app.ui.home
 
 import android.app.TimePickerDialog
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -20,7 +22,6 @@ import java.time.LocalTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LessonEditor(
     draft: LessonDraft,
@@ -31,10 +32,22 @@ fun LessonEditor(
     onSave: () -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
+    studentName: String?,
+    onConnections: () -> Unit,
 ) {
-    var studentMenu by remember { mutableStateOf(false) }
+    if (draft.id == null && students.isEmpty()) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Сначала добавьте ученика") },
+            text = { Text("Примите заявку в разделе «Заявки и мои ученики» или пригласите ученика через поиск. После принятия заявки можно назначить занятие.") },
+            confirmButton = { TextButton(onClick = onConnections) { Text("Открыть заявки") } },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Закрыть") } },
+        )
+        return
+    }
     var calendarOpen by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val selected = students.firstOrNull { it.id == draft.studentId }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(shape = MaterialTheme.shapes.extraLarge,
             modifier = Modifier.padding(16.dp).widthIn(max = 560.dp).fillMaxWidth()) {
@@ -42,34 +55,18 @@ fun LessonEditor(
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(if (draft.id == null) "Новое занятие" else "Редактирование занятия",
                     style = MaterialTheme.typography.titleLarge)
-                ExposedDropdownMenuBox(expanded = studentMenu, onExpandedChange = {
-                    if (!saving) studentMenu = it
-                }) {
+                if (draft.id != null) {
                     OutlinedTextField(
-                        value = students.firstOrNull { it.id == draft.studentId }?.fullName.orEmpty(),
-                        onValueChange = {}, readOnly = true, enabled = !saving,
+                        value = studentName ?: selected?.fullName.orEmpty(),
+                        onValueChange = {}, readOnly = true,
                         label = { Text("Ученик") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(studentMenu) },
-                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    ExposedDropdownMenu(expanded = studentMenu, onDismissRequest = { studentMenu = false }) {
-                        students.forEach { student ->
-                            DropdownMenuItem(
-                                text = {
-                                    val label = "${student.fullName} · @${student.username}"
-                                    Text(if (student.connected) "$label · Мой ученик" else label)
-                                },
-                                onClick = {
-                                    if (draft.studentId != student.id) {
-                                        onChange(draft.copy(studentId = student.id, grades = LessonGrades()))
-                                    }
-                                    studentMenu = false
-                                },
-                            )
-                        }
+                } else {
+                    StudentPicker(students, selected, enabled = !saving) { student ->
+                        onChange(draft.withStudent(student.id))
                     }
                 }
-                if (students.isEmpty()) Text("Пока нет учеников для выбора", color = MaterialTheme.colorScheme.error)
                 OutlinedTextField(value = draft.subject, onValueChange = { if (it.length <= 100) onChange(draft.copy(subject = it)) },
                     label = { Text("Предмет") }, singleLine = true, enabled = !saving, modifier = Modifier.fillMaxWidth())
                 OutlinedButton(onClick = { calendarOpen = true }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
@@ -99,7 +96,8 @@ fun LessonEditor(
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (saving) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Button(onClick = onSave, enabled = !saving && students.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = onSave, enabled = !saving && (draft.id != null || selected != null),
+                    modifier = Modifier.fillMaxWidth()) {
                     Text("Сохранить")
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -124,6 +122,54 @@ fun LessonEditor(
             onDelete()
         }) { Text("Удалить") } },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Отмена") } })
+}
+
+internal fun LessonDraft.withStudent(newId: Long): LessonDraft = when {
+    id != null || studentId == newId -> this
+    studentId == null -> copy(studentId = newId)
+    else -> copy(studentId = newId, homework = "", comment = "", grades = LessonGrades(), paid = false)
+}
+
+@Composable
+private fun StudentPicker(students: List<Student>, selected: Student?, enabled: Boolean, onSelect: (Student) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+        Text(if (selected == null) "Ученик" else "${selected.fullName} · @${selected.username}")
+    }
+    if (!open) return
+    var query by remember { mutableStateOf("") }
+    val matches = remember(students, query) {
+        val term = query.trim().removePrefix("@")
+        students.filter { it.fullName.contains(term, ignoreCase = true) || it.username.contains(term, ignoreCase = true) }
+    }
+    AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text("Мои ученики") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    label = { Text("Имя или никнейм") }, modifier = Modifier.fillMaxWidth(),
+                )
+                if (selected != null) {
+                    Text("При смене ученика ДЗ, комментарий, оценки и отметка об оплате будут сброшены.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                if (matches.isEmpty()) Text("Ученик не найден")
+                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    items(matches, key = { it.id }) { student ->
+                        TextButton(onClick = {
+                            onSelect(student)
+                            open = false
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            Text("${student.fullName} · @${student.username}")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { open = false }) { Text("Отмена") } },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

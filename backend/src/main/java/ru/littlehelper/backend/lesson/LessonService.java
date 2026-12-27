@@ -8,10 +8,9 @@ import ru.littlehelper.backend.user.Role;
 import ru.littlehelper.backend.user.User;
 import ru.littlehelper.backend.user.UserRepository;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.util.Comparator;
 import java.util.List;
-import java.util.Set;
 
 @Service
 @Transactional(readOnly = true)
@@ -30,8 +29,16 @@ public class LessonService {
     }
 
     public List<LessonResponse> schedule(Long userId, LocalDate date) {
+        return schedule(userId, date, date);
+    }
+
+    public List<LessonResponse> week(Long userId, LocalDate date) {
+        return schedule(userId, date.with(DayOfWeek.MONDAY), date.with(DayOfWeek.SUNDAY));
+    }
+
+    private List<LessonResponse> schedule(Long userId, LocalDate firstDay, LocalDate lastDay) {
         user(userId);
-        return lessons.findSchedule(userId, date).stream().map(LessonResponse::from).toList();
+        return lessons.findSchedule(userId, firstDay, lastDay).stream().map(LessonResponse::from).toList();
     }
 
     public record Participant(Long id, String fullName, String username, boolean connected) {
@@ -39,10 +46,8 @@ public class LessonService {
 
     public List<Participant> students(Long userId) {
         requireTutor(user(userId));
-        Set<Long> ownStudents = Set.copyOf(connections.acceptedStudentIds(userId));
-        return users.findByRoleAndEmailVerifiedTrueOrderByFullNameAsc(Role.STUDENT).stream()
-                .map(u -> new Participant(u.getId(), u.getFullName(), u.getUsername(), ownStudents.contains(u.getId())))
-                .sorted(Comparator.comparing(Participant::connected).reversed()).toList();
+        return connections.acceptedStudents(userId).stream()
+                .map(u -> new Participant(u.getId(), u.getFullName(), u.getUsername(), true)).toList();
     }
 
     @Transactional
@@ -58,8 +63,11 @@ public class LessonService {
     public LessonResponse update(Long userId, Long lessonId, LessonRequest request) {
         User tutor = lockTutor(userId);
         Lesson lesson = ownedLesson(lessonId, tutor.getId());
-        User student = validate(tutor, request, lessonId);
-        lesson.update(student, request);
+        if (!lesson.getStudent().getId().equals(request.studentId())) {
+            throw ApiException.badRequest("Для другого ученика создайте отдельное занятие");
+        }
+        validate(tutor, request, lessonId);
+        lesson.update(request);
         if (request.grades() != null) rewards.award(lesson);
         return LessonResponse.from(lesson);
     }
@@ -78,6 +86,10 @@ public class LessonService {
                 .orElseThrow(() -> ApiException.badRequest("Ученик не найден"));
         if (student.getRole() != Role.STUDENT || !student.isEmailVerified()) {
             throw ApiException.badRequest("Выберите пользователя с ролью ученика");
+        }
+        // Existing lessons may predate connections. Their participants cannot change.
+        if (excludedId == null && !connections.isAccepted(tutor.getId(), student.getId())) {
+            throw ApiException.forbidden("Создать занятие можно только после принятия заявки");
         }
         if (lessons.overlaps(tutor.getId(), student.getId(), request.date(),
                 request.startTime(), request.endTime(), excludedId)) {

@@ -45,18 +45,15 @@ public class Lesson {
 
     public Lesson(User tutor, User student, LessonRequest request) {
         this.tutor = tutor;
-        update(student, request);
+        this.student = student;
+        update(request);
     }
 
-    public void update(User student, LessonRequest request) {
+    public void update(LessonRequest request) {
         if (request.grades() != null) {
             lessonGrade = request.grades().lesson();
             homeworkGrade = request.grades().homework();
-        } else if (this.student != null && !this.student.getId().equals(student.getId())) {
-            lessonGrade = null;
-            homeworkGrade = null;
         }
-        this.student = student;
         subject = request.subject().trim();
         date = request.date();
         startTime = request.startTime();
